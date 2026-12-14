@@ -5,6 +5,7 @@ again finds the server through ~/.freehand/web.json and shows the same page. The
 has run in it and no page has been open for IDLE_S. A server of an older build is replaced when it is idle, and
 kept (and used) while it is working, so an update never cuts a running turn.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -32,7 +33,9 @@ def state_path() -> Path:
 
 def build_id() -> str:
     """What this installation's code is: changes with any file of the package, unlike the version number."""
-    if os.environ.get("FREEHAND_WEB_BUILD"):          # for tests: two builds without two installations
+    if os.environ.get(
+        "FREEHAND_WEB_BUILD"
+    ):  # for tests: two builds without two installations
         return os.environ["FREEHAND_WEB_BUILD"]
     root = Path(__file__).resolve().parent
     h = hashlib.sha256()
@@ -50,16 +53,31 @@ def build_id() -> str:
 def read_state() -> dict[str, Any] | None:
     try:
         state = json.loads(state_path().read_text(encoding="utf-8"))
-        return state if isinstance(state, dict) and state.get("url") and state.get("token") else None
+        return (
+            state
+            if isinstance(state, dict) and state.get("url") and state.get("token")
+            else None
+        )
     except (FileNotFoundError, ValueError):
         return None
 
 
-def _call(state: dict[str, Any], path: str, body: dict[str, Any] | None = None, timeout: float = 3.0) -> Any:
+def _call(
+    state: dict[str, Any],
+    path: str,
+    body: dict[str, Any] | None = None,
+    timeout: float = 3.0,
+) -> Any:
     base = state["url"].split("/?", 1)[0]
-    req = urllib.request.Request(base + path, data=None if body is None else json.dumps(body).encode(),
-                                 method="GET" if body is None else "POST",
-                                 headers={"Authorization": f"Bearer {state['token']}", "Content-Type": "application/json"})
+    req = urllib.request.Request(
+        base + path,
+        data=None if body is None else json.dumps(body).encode(),
+        method="GET" if body is None else "POST",
+        headers={
+            "Authorization": f"Bearer {state['token']}",
+            "Content-Type": "application/json",
+        },
+    )
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         return json.loads(resp.read() or b"{}")
 
@@ -76,15 +94,26 @@ def ensure(cwd: Path) -> dict[str, Any]:
     """The address of a background server of this build, started when there is none. {"url", "version", "reused",
     "stale"}: stale when an older build is kept because something is running in it."""
     from freehand import __version__
+
     build = build_id()
     state = read_state()
     answer = ping(state) if state else None
     if answer is not None:
         if answer.get("build") == build:
-            return {"url": state["url"], "version": __version__, "reused": True, "stale": False}
+            return {
+                "url": state["url"],
+                "version": __version__,
+                "reused": True,
+                "stale": False,
+            }
         if answer.get("busy"):
-            return {"url": state["url"], "version": answer.get("version"), "reused": True, "stale": True}
-        try:                                              # idle and out of date: replaced
+            return {
+                "url": state["url"],
+                "version": answer.get("version"),
+                "reused": True,
+                "stale": True,
+            }
+        try:  # idle and out of date: replaced
             _call(state, "/api/shutdown", {})
         except (OSError, ValueError, urllib.error.URLError):
             pass
@@ -100,26 +129,50 @@ def ensure(cwd: Path) -> dict[str, Any]:
         pass
     log_fd = os.open(log_path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
     with os.fdopen(log_fd, "ab") as log:
-        prefix = [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, "-m", "freehand"]
-        subprocess.Popen([*prefix, "web", "--daemon"], cwd=str(cwd), stdin=subprocess.DEVNULL,
-                         stdout=log, stderr=log, start_new_session=True)   # its own session: it outlives the app
+        prefix = (
+            [sys.executable]
+            if getattr(sys, "frozen", False)
+            else [sys.executable, "-m", "freehand"]
+        )
+        subprocess.Popen(
+            [*prefix, "web", "--daemon"],
+            cwd=str(cwd),
+            stdin=subprocess.DEVNULL,
+            stdout=log,
+            stderr=log,
+            start_new_session=True,
+        )  # its own session: it outlives the app
     end = time.time() + START_TIMEOUT_S
     while time.time() < end:
         state = read_state()
         if state and state.get("build") == build and ping(state) is not None:
-            return {"url": state["url"], "version": __version__, "reused": False, "stale": False}
+            return {
+                "url": state["url"],
+                "version": __version__,
+                "reused": False,
+                "stale": False,
+            }
         time.sleep(0.1)
-    raise RuntimeError(f"the background server did not start; see {auth.home() / 'web.log'}")
+    raise RuntimeError(
+        f"the background server did not start; see {auth.home() / 'web.log'}"
+    )
 
 
 def serve(cwd: Path) -> int:
     """Run as the background server: say where in web.json (readable by this account only), end when idle."""
     from freehand import __version__, server
+
     httpd, hub = server.make_server(cwd, 0)
     build = build_id()
     hub.build = build
-    state = {"url": server.address(httpd, hub), "token": hub.token, "pid": os.getpid(), "build": build,
-             "version": __version__, "started": time.time()}
+    state = {
+        "url": server.address(httpd, hub),
+        "token": hub.token,
+        "pid": os.getpid(),
+        "build": build,
+        "version": __version__,
+        "started": time.time(),
+    }
     path = state_path()
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
@@ -137,14 +190,23 @@ def serve(cwd: Path) -> int:
             if hub.idle_for() >= IDLE_S:
                 httpd.shutdown()
                 return
+
     threading.Thread(target=watch, name="freehand-idle", daemon=True).start()
-    hub.on_shutdown = lambda: threading.Thread(target=httpd.shutdown, daemon=True).start()
+    hub.on_shutdown = lambda: threading.Thread(
+        target=httpd.shutdown, daemon=True
+    ).start()
     import signal
-    signal.signal(signal.SIGTERM, lambda *_: threading.Thread(target=httpd.shutdown, daemon=True).start())
+
+    signal.signal(
+        signal.SIGTERM,
+        lambda *_: threading.Thread(target=httpd.shutdown, daemon=True).start(),
+    )
     try:
         httpd.serve_forever()
     finally:
-        for c in list(hub.controllers.values()):         # stop what is running so every transcript is left closed
+        for c in list(
+            hub.controllers.values()
+        ):  # stop what is running so every transcript is left closed
             c.interrupt()
         for c in list(hub.controllers.values()):
             if c.worker:

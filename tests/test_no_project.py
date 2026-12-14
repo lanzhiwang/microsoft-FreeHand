@@ -1,4 +1,5 @@
 """No project is a persistent workspace, not the server's launch directory or a temporary folder."""
+
 from __future__ import annotations
 
 import json
@@ -28,8 +29,12 @@ def record(d, text, when=1):
     session.set_title(d, text)
 
 
-def test_workspace_is_unique_persistent_and_separate_from_session_metadata(isolated_home):
-    first = session.create(None, interactive=True, overrides={"workdir": "/", "project_instructions": True})
+def test_workspace_is_unique_persistent_and_separate_from_session_metadata(
+    isolated_home,
+):
+    first = session.create(
+        None, interactive=True, overrides={"workdir": "/", "project_instructions": True}
+    )
     second = session.create(None, interactive=True)
     a, b = session.info(first), session.info(second)
     assert a["project"] is b["project"] is None
@@ -59,7 +64,9 @@ def test_legacy_sessions_still_belong_to_their_folder(tmp_path):
     assert hub.projects(tmp_path)[0]["sessions"][0]["id"] == d.name
 
 
-def test_no_project_api_does_not_inherit_the_launch_folder_or_ask_for_trust(client, isolated_home):
+def test_no_project_api_does_not_inherit_the_launch_folder_or_ask_for_trust(
+    client, isolated_home
+):
     (client.hub.cwd / "launch.txt").write_text("not in the workspace")
     assert client.request("/api/sessions", {})[1]["code"] == "needs_trust"
     status, state = client.request("/api/state?no_project=1")
@@ -75,23 +82,34 @@ def test_no_project_api_does_not_inherit_the_launch_folder_or_ask_for_trust(clie
     assert (c.cwd / "local.txt").read_text() == "scratch"
     assert not (client.hub.cwd / "local.txt").exists()
     query = quote(str(c.cwd), safe="")
-    assert client.request(f"/api/files?cwd={query}&q=local")[1]["files"] == ["local.txt"]
+    assert client.request(f"/api/files?cwd={query}&q=local")[1]["files"] == [
+        "local.txt"
+    ]
     assert session.trust(c.cwd) is None
 
 
 def test_no_project_only_loads_personal_commands_and_skills(client, isolated_home):
     folder = client.hub.cwd
     session.set_trust(folder, True)
-    for base, name in [(folder / ".freehand", "projectonly"), (isolated_home, "personal")]:
+    for base, name in [
+        (folder / ".freehand", "projectonly"),
+        (isolated_home, "personal"),
+    ]:
         (base / "commands").mkdir(parents=True)
         (base / "commands" / f"{name}.md").write_text(f"A {name} command")
         (base / "skills" / name).mkdir(parents=True)
-        (base / "skills" / name / "SKILL.md").write_text(f"---\nname: {name}\n---\nA skill")
-    names = {c["name"] for c in client.request("/api/commands?no_project=1")[1]["commands"]}
+        (base / "skills" / name / "SKILL.md").write_text(
+            f"---\nname: {name}\n---\nA skill"
+        )
+    names = {
+        c["name"] for c in client.request("/api/commands?no_project=1")[1]["commands"]
+    }
     assert "personal" in names and "projectonly" not in names
     skills = client.request("/api/settings?no_project=1")[1]["skills"]
     assert [s["name"] for s in skills] == ["personal"]
-    status, data = client.request("/api/settings", {"project": None, "key": "web_theme", "value": "dark"})
+    status, data = client.request(
+        "/api/settings", {"project": None, "key": "web_theme", "value": "dark"}
+    )
     assert status == 200 and [s["name"] for s in data["skills"]] == ["personal"]
     names = {c["name"] for c in client.request("/api/commands")[1]["commands"]}
     assert "projectonly" in names
@@ -114,7 +132,9 @@ def test_no_project_group_pagination_pins_archives_and_search(client, monkeypatc
     client.hub.flag(sessions[0], "archived", True)
     state = client.request("/api/state?no_project=1")[1]
     assert state["no_project"]["count"] == 3 and state["no_project"]["archived"] == 1
-    assert client.request("/api/archived?no_project=1")[1]["hits"][0]["id"] == sessions[0]
+    assert (
+        client.request("/api/archived?no_project=1")[1]["hits"][0]["id"] == sessions[0]
+    )
     hits = client.request("/api/search?no_project=1&q=scratch")[1]["hits"]
     assert len(hits) == 4 and {s["project"] for s in hits} == {"No project"}
     assert len(client.hub.search("no project")) == 4
@@ -128,14 +148,22 @@ def test_no_project_group_pagination_pins_archives_and_search(client, monkeypatc
 
 
 def test_model_runs_in_workspace_and_reopen_and_branches_keep_it(client):
-    srv = FakeResponses([[call("bash", 1, command="pwd; printf made > result.txt")], [say("Saved result.txt.")]])
+    srv = FakeResponses(
+        [
+            [call("bash", 1, command="pwd; printf made > result.txt")],
+            [say("Saved result.txt.")],
+        ]
+    )
     try:
         session.save_setting("api_base", srv.url)
         sid = client.request("/api/sessions", {"project": None})[1]["id"]
         c = client.hub.controller(sid)
         # Even if files are later put there, No project's project instructions stay disabled.
         (c.cwd / "AGENTS.md").write_text("DO NOT LOAD THIS PROJECT INSTRUCTION")
-        assert client.request(f"/api/sessions/{sid}/message", {"text": "make a file"})[0] == 200
+        assert (
+            client.request(f"/api/sessions/{sid}/message", {"text": "make a file"})[0]
+            == 200
+        )
         wait_until(lambda: not c.busy, what="workspace turn")
         assert (c.cwd / "result.txt").read_text() == "made"
         text = srv.requests[0]["input"][0]["content"][0]["text"]
@@ -147,7 +175,9 @@ def test_model_runs_in_workspace_and_reopen_and_branches_keep_it(client):
         for branch in [session.fork(c.dir), c.branch(0)]:
             info = session.info(branch)
             assert info["project"] is None and info["cwd"] == str(c.cwd)
-            assert json.loads((branch / "config.json").read_text())["workdir"] == str(c.cwd)
+            assert json.loads((branch / "config.json").read_text())["workdir"] == str(
+                c.cwd
+            )
         session.trash(c.dir)
         assert (c.cwd / "result.txt").read_text() == "made"
         assert server.Hub(client.hub.cwd).controller(branch.name).cwd == c.cwd

@@ -1,4 +1,5 @@
 """The UI gate must fail without a browser and retain useful, bounded failure evidence."""
+
 import json
 from types import SimpleNamespace
 
@@ -17,10 +18,14 @@ def test_required_browser_rejects_missing_chrome(monkeypatch):
         conftest.pytest_sessionstart(SimpleNamespace(config=config))
 
 
-def test_browser_failure_artifacts_keep_structure_without_field_values(chrome_page, tmp_path):
-    chrome_page.eval("document.body.innerHTML = '<input id=fixture>'; "
-                     "document.querySelector('input').value = 'Unsent fixture text'; "
-                     "document.querySelector('input').focus()")
+def test_browser_failure_artifacts_keep_structure_without_field_values(
+    chrome_page, tmp_path
+):
+    chrome_page.eval(
+        "document.body.innerHTML = '<input id=fixture>'; "
+        "document.querySelector('input').value = 'Unsent fixture text'; "
+        "document.querySelector('input').focus()"
+    )
     chrome_page.actions.append({"click": "#fixture"})
     chrome_page.capture_failure(str(tmp_path), "test_ui.py::fixture[light]")
     images, states = list(tmp_path.glob("*.png")), list(tmp_path.glob("*.json"))

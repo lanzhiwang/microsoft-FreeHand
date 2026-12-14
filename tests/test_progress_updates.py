@@ -1,4 +1,5 @@
 """Optional communication changes neither the default prompt nor the loop's stopping decision."""
+
 from __future__ import annotations
 
 import ast
@@ -8,7 +9,15 @@ from pathlib import Path
 import pytest
 
 from fake_providers import FakeAnthropic, FakeChat, text, tool_use
-from fakes import FakeResponses, call, expected_prompt, load_runtime, make_session, say, transcript
+from fakes import (
+    FakeResponses,
+    call,
+    expected_prompt,
+    load_runtime,
+    make_session,
+    say,
+    transcript,
+)
 from freehand.runtime import progress, providers
 
 
@@ -24,9 +33,11 @@ def test_reminders_wait_for_silence_rearm_and_stop_after_three():
     clock = Clock()
     r = progress.Reminder(clock)
     clock.now = 100
-    assert r.note() is None                       # no reminder before the first response
+    assert r.note() is None  # no reminder before the first response
     r.observe("")
-    assert r.note() == progress.REMINDER          # elapsed time after at least one silent response
+    assert (
+        r.note() == progress.REMINDER
+    )  # elapsed time after at least one silent response
     assert r.note() is None
     for n in range(2):
         for _ in range(4):
@@ -55,16 +66,25 @@ def fake(provider, steps):
         final = i == len(steps) - 1
         args = {"command": "printf tool-output"}
         if provider == providers.RESPONSES:
-            script.append(([say(update)] if update else []) + ([] if final else [call("bash", i, **args)]))
+            script.append(
+                ([say(update)] if update else [])
+                + ([] if final else [call("bash", i, **args)])
+            )
         elif provider == providers.ANTHROPIC:
-            script.append(([text(update)] if update else []) + ([] if final else [tool_use("bash", i, **args)]))
+            script.append(
+                ([text(update)] if update else [])
+                + ([] if final else [tool_use("bash", i, **args)])
+            )
         else:
             entry = {"content": update}
             if not final:
                 entry["tool_calls"] = [("bash", args)]
             script.append(entry)
-    return {providers.RESPONSES: FakeResponses, providers.ANTHROPIC: FakeAnthropic,
-            providers.CHAT: FakeChat}[provider](script)
+    return {
+        providers.RESPONSES: FakeResponses,
+        providers.ANTHROPIC: FakeAnthropic,
+        providers.CHAT: FakeChat,
+    }[provider](script)
 
 
 def agent(tmp_path, srv, provider=providers.RESPONSES, **cfg):
@@ -76,9 +96,13 @@ def agent(tmp_path, srv, provider=providers.RESPONSES, **cfg):
     return a
 
 
-@pytest.mark.parametrize("provider", [providers.RESPONSES, providers.CHAT, providers.ANTHROPIC])
+@pytest.mark.parametrize(
+    "provider", [providers.RESPONSES, providers.CHAT, providers.ANTHROPIC]
+)
 @pytest.mark.parametrize("enabled", [False, True])
-def test_opt_in_prompt_and_reminder_reach_all_providers_without_extra_calls(tmp_path, provider, enabled):
+def test_opt_in_prompt_and_reminder_reach_all_providers_without_extra_calls(
+    tmp_path, provider, enabled
+):
     srv = fake(provider, [None] * 6 + ["Done."])
     try:
         a = agent(tmp_path, srv, provider, progress_updates=enabled)
@@ -91,13 +115,20 @@ def test_opt_in_prompt_and_reminder_reach_all_providers_without_extra_calls(tmp_
             assert (progress.REMINDER in json.dumps(request)) is (enabled and i >= 5)
         notes = json.dumps(transcript(a.h))
         assert notes.count(progress.REMINDER) == int(enabled)
-        records = [json.loads(line) for line in (a.log_dir / "journal.jsonl").read_text().splitlines()]
-        assert len([r for r in records if r["kind"] == "progress_reminder"]) == int(enabled)
+        records = [
+            json.loads(line)
+            for line in (a.log_dir / "journal.jsonl").read_text().splitlines()
+        ]
+        assert len([r for r in records if r["kind"] == "progress_reminder"]) == int(
+            enabled
+        )
     finally:
         srv.close()
 
 
-def test_unset_preserves_prompt_and_a_final_reply_does_not_trigger_continuation(tmp_path):
+def test_unset_preserves_prompt_and_a_final_reply_does_not_trigger_continuation(
+    tmp_path,
+):
     srv = fake(providers.RESPONSES, ["Done."])
     try:
         a = agent(tmp_path, srv)

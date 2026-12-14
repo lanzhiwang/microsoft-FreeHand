@@ -1,4 +1,5 @@
 """Opt-in summaries use only scripted APIs, and never rewrite the retained native suffix."""
+
 from __future__ import annotations
 
 import ast
@@ -14,12 +15,19 @@ from freehand.runtime import compaction as c, providers
 
 
 def user(text):
-    return {"type": "message", "role": "user", "content": [{"type": "input_text", "text": text}]}
+    return {
+        "type": "message",
+        "role": "user",
+        "content": [{"type": "input_text", "text": text}],
+    }
 
 
 def history(provider="openai-responses"):
-    items = [user("old user request\n" + "x" * 12000), say("old progress\n" + "y" * 6000),
-             user("recent request\n" + "z" * 1200)]
+    items = [
+        user("old user request\n" + "x" * 12000),
+        say("old progress\n" + "y" * 6000),
+        user("recent request\n" + "z" * 1200),
+    ]
     return providers.convert(items, providers.RESPONSES, provider)
 
 
@@ -39,12 +47,23 @@ def agent(tmp_path, url="http://127.0.0.1:1", provider=providers.RESPONSES, **co
     return a, mod
 
 
-@pytest.mark.parametrize("provider", [providers.RESPONSES, providers.CHAT, providers.ANTHROPIC])
-def test_summary_and_continuation_use_current_provider_and_preserve_tail(tmp_path, provider):
-    server = {providers.RESPONSES: lambda: FakeResponses([[say("checkpoint")], [say("finished")]]),
-              providers.CHAT: lambda: FakeChat([{"content": "checkpoint"}, {"content": "finished"}]),
-              providers.ANTHROPIC: lambda: FakeAnthropic([[anthropic_text("checkpoint")],
-                                                        [anthropic_text("finished")]])}[provider]()
+@pytest.mark.parametrize(
+    "provider", [providers.RESPONSES, providers.CHAT, providers.ANTHROPIC]
+)
+def test_summary_and_continuation_use_current_provider_and_preserve_tail(
+    tmp_path, provider
+):
+    server = {
+        providers.RESPONSES: lambda: FakeResponses(
+            [[say("checkpoint")], [say("finished")]]
+        ),
+        providers.CHAT: lambda: FakeChat(
+            [{"content": "checkpoint"}, {"content": "finished"}]
+        ),
+        providers.ANTHROPIC: lambda: FakeAnthropic(
+            [[anthropic_text("checkpoint")], [anthropic_text("finished")]]
+        ),
+    }[provider]()
     try:
         a, _ = agent(tmp_path, server.url, provider, reasoning_effort="low")
         events = []
@@ -68,7 +87,10 @@ def test_summary_and_continuation_use_current_provider_and_preserve_tail(tmp_pat
         assert "checkpoint" not in streamed
         assert "finished" in streamed
         assert c.context_tokens(a) >= a.meta["last_context_tokens"]
-        records = [json.loads(line) for line in (a.log_dir / "journal.jsonl").read_text().splitlines()]
+        records = [
+            json.loads(line)
+            for line in (a.log_dir / "journal.jsonl").read_text().splitlines()
+        ]
         assert len([r for r in records if r.get("purpose") == "compaction"]) == 1
     finally:
         server.close()
@@ -83,7 +105,7 @@ def test_disabled_keeps_existing_behavior(tmp_path):
         assert a.run_turn(interactive=True) == ("replied", "normal reply")
         assert len(server.requests) == 1
         assert server.requests[0]["input"] == expected
-        assert a.items[:len(before)] == before
+        assert a.items[: len(before)] == before
         assert not list(a.out_dir.glob("compaction-*.json"))
         assert "compaction_usage" not in a.meta
     finally:
@@ -94,35 +116,74 @@ def test_defaults_and_thresholds():
     assert c.settings({})["enabled"] is False
     cfg = {"context_window": 200000, "compaction": {"enabled": True}}
     assert c.threshold(cfg, c.settings(cfg)) == 183616
-    cfg["compaction"].update(threshold_tokens=100000, model_overrides={
-        "anthropic/my-model": {"threshold_tokens": 80000, "keep_recent_tokens": 12000}})
+    cfg["compaction"].update(
+        threshold_tokens=100000,
+        model_overrides={
+            "anthropic/my-model": {
+                "threshold_tokens": 80000,
+                "keep_recent_tokens": 12000,
+            }
+        },
+    )
     assert c.threshold(cfg, c.settings(cfg)) == 100000
     cfg.update(provider="anthropic", model="my-model")
     assert c.threshold(cfg, c.settings(cfg)) == 80000
     assert c.settings(cfg)["keep_recent_tokens"] == 12000
     assert c.threshold({}, c.settings({})) is None
-    assert c.threshold({}, c.settings({"compaction": {"threshold_tokens": 1000}})) == 1000
+    assert (
+        c.threshold({}, c.settings({"compaction": {"threshold_tokens": 1000}})) == 1000
+    )
 
 
-@pytest.mark.parametrize("value", [True, [], {"enabled": "true"}, {"threshold_tokens": 0},
-                                  {"keep_recent_tokens": -1}, {"reserve_tokens": True},
-                                  {"threshold_tokens": 1.5}, {"threshold_tokens": 2**53},
-                                  {"model_overrides": []}, {"model_overrides": {"bad": {}}},
-                                  {"model_overrides": {"p/m": {"enabled": False}}}, {"typo": 1}])
+@pytest.mark.parametrize(
+    "value",
+    [
+        True,
+        [],
+        {"enabled": "true"},
+        {"threshold_tokens": 0},
+        {"keep_recent_tokens": -1},
+        {"reserve_tokens": True},
+        {"threshold_tokens": 1.5},
+        {"threshold_tokens": 2**53},
+        {"model_overrides": []},
+        {"model_overrides": {"bad": {}}},
+        {"model_overrides": {"p/m": {"enabled": False}}},
+        {"typo": 1},
+    ],
+)
 def test_invalid_settings(value):
     with pytest.raises(ValueError):
         c.validate(value)
 
 
-@pytest.mark.parametrize("provider", [providers.RESPONSES, providers.CHAT, providers.ANTHROPIC])
+@pytest.mark.parametrize(
+    "provider", [providers.RESPONSES, providers.CHAT, providers.ANTHROPIC]
+)
 def test_split_keeps_tool_pairs_and_native_reasoning(provider):
-    items = [user("earlier task"), say("earlier answer"), user("current task"),
-             {"type": "reasoning", "summary": [{"type": "summary_text", "text": "private thought"}],
-              "encrypted_content": "do not summarize"}, call("bash", 1, command="cat file"),
-             {"type": "function_call_output", "call_id": "call_bash_1", "output": "a" * 12000},
-             {"type": "reasoning", "summary": [], "encrypted_content": "recent thought"},
-             call("bash", 2, command="echo next"),
-             {"type": "function_call_output", "call_id": "call_bash_2", "output": "b" * 1200}]
+    items = [
+        user("earlier task"),
+        say("earlier answer"),
+        user("current task"),
+        {
+            "type": "reasoning",
+            "summary": [{"type": "summary_text", "text": "private thought"}],
+            "encrypted_content": "do not summarize",
+        },
+        call("bash", 1, command="cat file"),
+        {
+            "type": "function_call_output",
+            "call_id": "call_bash_1",
+            "output": "a" * 12000,
+        },
+        {"type": "reasoning", "summary": [], "encrypted_content": "recent thought"},
+        call("bash", 2, command="echo next"),
+        {
+            "type": "function_call_output",
+            "call_id": "call_bash_2",
+            "output": "b" * 1200,
+        },
+    ]
     native = providers.convert(items, providers.RESPONSES, provider)
     result = c.prepare(native, 200)
     assert result and result["prefix"]
@@ -131,9 +192,12 @@ def test_split_keeps_tool_pairs_and_native_reasoning(provider):
     kept = c.serialize(result["kept"], providers.get(provider))
     assert "echo next" in kept and "b" * 1200 in kept
     assert not providers.get(provider).open_calls(result["kept"])
-    assert result["kept"] == native[result["cut"]:]
+    assert result["kept"] == native[result["cut"] :]
     summary_input = c.serialize(native, providers.get(provider))
-    assert "do not summarize" not in summary_input and "private thought" not in summary_input
+    assert (
+        "do not summarize" not in summary_input
+        and "private thought" not in summary_input
+    )
     assert "a" * 2000 in summary_input and "a" * 2001 not in summary_input
     assert "truncated" in summary_input
 
@@ -142,11 +206,24 @@ def test_split_and_rolling_summary(tmp_path):
     srv = FakeResponses([[say("updated history")], [say("task checkpoint")]])
     try:
         a, _ = agent(tmp_path, srv.url)
-        a.items = [user(c.PREFIX + "previous checkpoint" + c.SUFFIX), user("old request"),
-                   say("old answer"), user("current request"), call("bash", 1, command="cat log"),
-                   {"type": "function_call_output", "call_id": "call_bash_1", "output": "a" * 14000},
-                   call("bash", 2, command="tail log"),
-                   {"type": "function_call_output", "call_id": "call_bash_2", "output": "b" * 1200}]
+        a.items = [
+            user(c.PREFIX + "previous checkpoint" + c.SUFFIX),
+            user("old request"),
+            say("old answer"),
+            user("current request"),
+            call("bash", 1, command="cat log"),
+            {
+                "type": "function_call_output",
+                "call_id": "call_bash_1",
+                "output": "a" * 14000,
+            },
+            call("bash", 2, command="tail log"),
+            {
+                "type": "function_call_output",
+                "call_id": "call_bash_2",
+                "output": "b" * 1200,
+            },
+        ]
         a.save_transcript()
         assert a.compact_context()
         assert len(srv.requests) == 2
@@ -158,23 +235,39 @@ def test_split_and_rolling_summary(tmp_path):
         srv.close()
 
 
-@pytest.mark.parametrize("bad", ["empty", "incomplete", "refusal", "tool", "large", "error", "cancel"])
+@pytest.mark.parametrize(
+    "bad", ["empty", "incomplete", "refusal", "tool", "large", "error", "cancel"]
+)
 def test_failed_summary_keeps_original_context_and_settings(tmp_path, bad):
     a, mod = agent(tmp_path)
     original = copy.deepcopy(a.items)
     original_cfg, original_prompt = a.cfg, a.prompt
     a.meta["last_context_tokens"] = 5000
     a.request_ends = [1, 2]
+
     def respond():
         if bad == "cancel":
             raise mod.Cancelled()
         if bad == "error":
             raise mod.ModelError(400, "summary request failed")
-        output = [call("bash", 9, command="false")] if bad == "tool" else [say(
-            "" if bad == "empty" else "z" * 30000 if bad == "large" else "checkpoint")]
-        return {"status": "incomplete" if bad == "incomplete" else "completed", "output": output,
-                "refusal": {"type": "refusal"} if bad == "refusal" else None,
-                "usage": {"input_tokens": 100, "output_tokens": 20}}
+        output = (
+            [call("bash", 9, command="false")]
+            if bad == "tool"
+            else [
+                say(
+                    ""
+                    if bad == "empty"
+                    else "z" * 30000 if bad == "large" else "checkpoint"
+                )
+            ]
+        )
+        return {
+            "status": "incomplete" if bad == "incomplete" else "completed",
+            "output": output,
+            "refusal": {"type": "refusal"} if bad == "refusal" else None,
+            "usage": {"input_tokens": 100, "output_tokens": 20},
+        }
+
     a.call_model = respond
     if bad == "cancel":
         with pytest.raises(mod.Cancelled):
@@ -206,9 +299,11 @@ def test_usage_checkpoint_rejects_edits_and_model_switches(tmp_path):
 def test_concurrent_transcript_edit_wins(tmp_path):
     a, _ = agent(tmp_path)
     changed = [user("edit while the summary request runs")]
+
     def respond():
         (a.h / "transcript.json").write_text(json.dumps({"items": changed}))
         return {"status": "completed", "output": [say("checkpoint")]}
+
     a.call_model = respond
     assert not a.compact_context()
     assert a.items == changed and transcript(a.h) == changed
@@ -221,30 +316,46 @@ def test_runtime_stays_python39_compatible():
         ast.parse(path.read_text(), feature_version=(3, 9))
 
 
-@pytest.mark.parametrize("error", ["maximum context length exceeded", "prompt is too long",
-                                  "input token count exceeds the maximum", "exceeds the available context size"])
+@pytest.mark.parametrize(
+    "error",
+    [
+        "maximum context length exceeded",
+        "prompt is too long",
+        "input token count exceeds the maximum",
+        "exceeds the available context size",
+    ],
+)
 def test_overflow_summarizes_once_then_retries(tmp_path, error):
     a, mod = agent(tmp_path, compaction={"threshold_tokens": 500000})
     seen = []
+
     def respond():
         seen.append(a._compacting)
         if len(seen) == 1:
             raise mod.ModelError(400, error)
-        return {"status": "completed", "output": [say("checkpoint" if a._compacting else "finished")],
-                "usage": {"input_tokens": 100, "output_tokens": 20}}
+        return {
+            "status": "completed",
+            "output": [say("checkpoint" if a._compacting else "finished")],
+            "usage": {"input_tokens": 100, "output_tokens": 20},
+        }
+
     a.call_model = respond
     assert a.run_turn(interactive=True) == ("replied", "finished")
     assert seen == [False, True, False]
 
 
-def test_overflow_recovery_is_bounded_even_when_new_context_is_still_too_large(tmp_path):
+def test_overflow_recovery_is_bounded_even_when_new_context_is_still_too_large(
+    tmp_path,
+):
     a, mod = agent(tmp_path, compaction={"threshold_tokens": 500000})
     seen = []
+
     def respond():
         seen.append(a._compacting)
         if not a._compacting:
             raise mod.ModelError(400, "prompt is too long")
         return {"status": "completed", "output": [say("checkpoint")]}
+
     a.call_model = respond
     assert a.run_turn(interactive=True)[0] == "context_full"
     assert seen == [False, True, False]
@@ -253,14 +364,18 @@ def test_overflow_recovery_is_bounded_even_when_new_context_is_still_too_large(t
 
 def test_no_summary_for_rate_limit_disabled_mode_or_unsplittable_history(tmp_path):
     a, mod = agent(tmp_path, compaction={"threshold_tokens": 500000})
-    assert not c.overflow(mod.ModelError(429, "rate limit: input token count exceeds the maximum"))
+    assert not c.overflow(
+        mod.ModelError(429, "rate limit: input token count exceeds the maximum")
+    )
     assert c.prepare([user("x" * 10000)], 200) is None
     unfinished = [user("old"), call("bash", 1, command="long task")]
     assert c.prepare(unfinished, 0) is None
     a.cfg["compaction"]["enabled"] = False
+
     def respond():
         assert not a._compacting
         raise mod.ModelError(400, "prompt is too long")
+
     a.call_model = respond
     assert a.run_turn(interactive=True)[0] == "context_full"
     assert not list(a.out_dir.glob("compaction-*.json"))
@@ -279,11 +394,13 @@ def test_exact_threshold_does_not_trigger_and_config_survives_restart(tmp_path):
 
 def test_queued_user_text_is_not_consumed_by_summary(tmp_path):
     a, _ = agent(tmp_path)
+
     def respond():
         assert a._summary_request.cfg["mid_turn_steering"] == "off"
         assert not a._summary_request.tools
         a.queue_message("a follow-up while summarizing")
         return {"status": "completed", "output": [say("checkpoint")]}
+
     a.call_model = respond
     assert a.compact_context()
     assert a.take_inbox() == ["a follow-up while summarizing"]
@@ -299,12 +416,19 @@ def test_summary_cost_can_stop_the_main_request(tmp_path):
         server.close()
 
 
-def test_summary_request_isolated_from_live_context_but_cancel_reaches_transport(tmp_path):
+def test_summary_request_isolated_from_live_context_but_cancel_reaches_transport(
+    tmp_path,
+):
     a, _ = agent(tmp_path)
     original, original_cfg, original_prompt = a.items, a.cfg, a.prompt
+
     def respond():
         req = a._summary_request
-        assert a.items is original and a.cfg is original_cfg and a.prompt == original_prompt
+        assert (
+            a.items is original
+            and a.cfg is original_cfg
+            and a.prompt == original_prompt
+        )
         assert req.items != original and req.prompt == c.SYSTEM and req.tools == []
         sentinel = object()
         req._resp = sentinel
@@ -313,18 +437,37 @@ def test_summary_request_isolated_from_live_context_but_cancel_reaches_transport
         req.request_ends.append(1)
         assert a.request_ends == []
         return {"status": "completed", "output": [say("checkpoint")]}
+
     a.call_model = respond
     assert a.compact_context()
     assert a._summary_request is None
 
 
-@pytest.mark.parametrize("provider", [providers.RESPONSES, providers.CHAT, providers.ANTHROPIC])
+@pytest.mark.parametrize(
+    "provider", [providers.RESPONSES, providers.CHAT, providers.ANTHROPIC]
+)
 def test_parallel_tool_calls_cannot_be_cut_between_results(provider):
-    native = providers.convert([user("old user " + "x" * 12000), say("old answer"), user("new task"),
-                                call("bash", 1, command="first"), call("bash", 2, command="second"),
-                                {"type": "function_call_output", "call_id": "call_bash_1", "output": "a" * 4000},
-                                {"type": "function_call_output", "call_id": "call_bash_2", "output": "b" * 1200}],
-                               providers.RESPONSES, provider)
+    native = providers.convert(
+        [
+            user("old user " + "x" * 12000),
+            say("old answer"),
+            user("new task"),
+            call("bash", 1, command="first"),
+            call("bash", 2, command="second"),
+            {
+                "type": "function_call_output",
+                "call_id": "call_bash_1",
+                "output": "a" * 4000,
+            },
+            {
+                "type": "function_call_output",
+                "call_id": "call_bash_2",
+                "output": "b" * 1200,
+            },
+        ],
+        providers.RESPONSES,
+        provider,
+    )
     result = c.prepare(native, 200)
     assert result is not None
     retained = c.serialize(result["kept"], providers.get(provider))
@@ -335,6 +478,7 @@ def test_parallel_tool_calls_cannot_be_cut_between_results(provider):
 
 def test_compaction_notifications_survive_history_and_html_export(tmp_path):
     from freehand import control, export, ui
+
     server = FakeResponses([[say("checkpoint")], [say("finished")]])
     try:
         a, _ = agent(tmp_path, server.url)
@@ -343,7 +487,10 @@ def test_compaction_notifications_survive_history_and_html_export(tmp_path):
         event = next(e for e in messages if e.get("type") == "compaction")
         assert "Context compacted:" in event["note"] and "archived" in event["note"]
         assert "Context compacted:" in export.export_html(a.h)
-        assert ui.compaction_note({"error": "summary failed"}) == "Context compaction skipped: summary failed"
+        assert (
+            ui.compaction_note({"error": "summary failed"})
+            == "Context compaction skipped: summary failed"
+        )
     finally:
         server.close()
 
@@ -351,22 +498,31 @@ def test_compaction_notifications_survive_history_and_html_export(tmp_path):
 def test_headless_events_and_main_request_baseline_follow_compaction(tmp_path):
     import io
     from freehand.ui import JsonEvents
+
     server = FakeResponses([[say("checkpoint")], [say("finished")]])
     try:
         a, _ = agent(tmp_path, server.url)
         output = io.StringIO()
         observer = JsonEvents(output)
         starts = []
+
         def observe(kind, data):
             observer(kind, data)
             if kind == "model_call":
                 starts.append(copy.deepcopy(a.items))
+
         a.observer = observe
         assert a.run_turn(interactive=True)[0] == "replied"
         events = [json.loads(line) for line in output.getvalue().splitlines()]
         kinds = [e["type"] for e in events]
-        assert kinds.index("compaction_start") < kinds.index("compaction") < kinds.index("model_call")
+        assert (
+            kinds.index("compaction_start")
+            < kinds.index("compaction")
+            < kinds.index("model_call")
+        )
         assert len(starts) == 1 and c.text(starts[0][0]["content"]).startswith(c.PREFIX)
-        assert "checkpoint" not in str([e for e in events if e["type"] in ("text", "reasoning")])
+        assert "checkpoint" not in str(
+            [e for e in events if e["type"] in ("text", "reasoning")]
+        )
     finally:
         server.close()

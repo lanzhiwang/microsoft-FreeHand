@@ -11,6 +11,7 @@ Hooks let the person wire notifications, audit logs or policy checks without cha
 Each hook receives a JSON event object on stdin. A non-zero exit from `pre_bash` blocks the command and returns its
 stderr (or stdout) to the model as the refusal reason; other hooks are observational and never fail a turn.
 """
+
 from __future__ import annotations
 
 import json
@@ -39,7 +40,11 @@ def configured(event: str) -> list[dict[str, Any]]:
     for item in entries:
         if isinstance(item, str) and item.strip():
             out.append({"command": item.strip(), "timeout_s": DEFAULT_TIMEOUT_S})
-        elif isinstance(item, dict) and isinstance(item.get("command"), str) and item["command"].strip():
+        elif (
+            isinstance(item, dict)
+            and isinstance(item.get("command"), str)
+            and item["command"].strip()
+        ):
             raw_t = item.get("timeout_s", DEFAULT_TIMEOUT_S)
             try:
                 t = max(1.0, min(float(raw_t), MAX_TIMEOUT_S))
@@ -49,17 +54,29 @@ def configured(event: str) -> list[dict[str, Any]]:
     return out
 
 
-def run_event(event: str, payload: dict[str, Any], cwd: Path | None = None, *, blocking: bool = False) -> str | None:
+def run_event(
+    event: str,
+    payload: dict[str, Any],
+    cwd: Path | None = None,
+    *,
+    blocking: bool = False,
+) -> str | None:
     """Run all configured hooks for *event*. When *blocking* is True, the first non-zero exit returns its reason."""
     specs = configured(event)
     if not specs:
         return None
-    body = (json.dumps({"event": event, **payload}, ensure_ascii=False) + "\n").encode("utf-8")
+    body = (json.dumps({"event": event, **payload}, ensure_ascii=False) + "\n").encode(
+        "utf-8"
+    )
     for spec in specs:
         try:
             done = subprocess.run(
-                spec["command"], shell=True, input=body, capture_output=True,
-                timeout=spec["timeout_s"], cwd=str(cwd) if cwd and cwd.is_dir() else None,
+                spec["command"],
+                shell=True,
+                input=body,
+                capture_output=True,
+                timeout=spec["timeout_s"],
+                cwd=str(cwd) if cwd and cwd.is_dir() else None,
             )
         except subprocess.TimeoutExpired:
             if blocking:
@@ -80,12 +97,29 @@ def attach(agent: Any, session_dir: Path, cwd: Path) -> None:
     sid = session_dir.name
 
     def pre_bash(command: str) -> str | None:
-        return run_event("pre_bash", {"session": sid, "cwd": str(cwd), "command": command}, cwd=cwd, blocking=True)
+        return run_event(
+            "pre_bash",
+            {"session": sid, "cwd": str(cwd), "command": command},
+            cwd=cwd,
+            blocking=True,
+        )
 
     def post_bash(command: str, exit_code: int, duration_s: float) -> None:
-        run_event("post_bash", {"session": sid, "cwd": str(cwd), "command": command, "exit_code": exit_code,
-                                "duration_s": round(duration_s, 3)}, cwd=cwd, blocking=False)
+        run_event(
+            "post_bash",
+            {
+                "session": sid,
+                "cwd": str(cwd),
+                "command": command,
+                "exit_code": exit_code,
+                "duration_s": round(duration_s, 3),
+            },
+            cwd=cwd,
+            blocking=False,
+        )
 
     agent.pre_bash_hook = pre_bash
     agent.post_bash_hook = post_bash
-    run_event("on_session_start", {"session": sid, "cwd": str(cwd)}, cwd=cwd, blocking=False)
+    run_event(
+        "on_session_start", {"session": sid, "cwd": str(cwd)}, cwd=cwd, blocking=False
+    )

@@ -9,6 +9,7 @@ sources, so nothing is fetched while Freehand runs:
   ("openai", "xai", "meta"), in colour where there is one. Only the icons some name leads to are kept.
 A name neither knows gets no icon.
 """
+
 from __future__ import annotations
 
 import json
@@ -20,14 +21,16 @@ from typing import Any
 
 BUNDLED = Path(__file__).with_name("model-icons.json")
 SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{0,60}$")
-DATED = re.compile(r"-(\d{8}|\d{4}-\d{2}-\d{2}|\d{4}|latest|preview|free|thinking|exp)$")
+DATED = re.compile(
+    r"-(\d{8}|\d{4}-\d{2}-\d{2}|\d{4}|latest|preview|free|thinking|exp)$"
+)
 
 _lock = threading.Lock()
 _index: dict[str, Any] | None = None
 
 
 def norm(name: str) -> str:
-    """"Claude-Opus-4.5" and "claude_opus_4_5" are one name: lower case, words joined by "-"."""
+    """ "Claude-Opus-4.5" and "claude_opus_4_5" are one name: lower case, words joined by "-"."""
     return "-".join(w for w in re.split(r"[^a-z0-9]+", str(name).lower()) if w)
 
 
@@ -49,14 +52,26 @@ def build(catalog: dict[str, Any], icons: list[str], version: str) -> dict[str, 
     models: dict[str, Counter] = defaultdict(Counter)
     families: dict[str, Counter] = defaultdict(Counter)
     family_of: dict[str, Counter] = defaultdict(Counter)
-    providers = {norm(k): v for k, v in catalog.items() if isinstance(v, dict) and isinstance(v.get("models"), dict)}
+    providers = {
+        norm(k): v
+        for k, v in catalog.items()
+        if isinstance(v, dict) and isinstance(v.get("models"), dict)
+    }
     # who makes models: the words gateways put before them
-    makers = Counter(norm(k.lstrip("~").split("/")[0]) for p in providers.values() for k in p["models"]
-                     if "/" in k and not k.startswith("@"))
+    makers = Counter(
+        norm(k.lstrip("~").split("/")[0])
+        for p in providers.values()
+        for k in p["models"]
+        if "/" in k and not k.startswith("@")
+    )
     for pid, prov in providers.items():
         for key, info in prov["models"].items():
             info = info if isinstance(info, dict) else {}
-            maker = norm(key.lstrip("~").split("/")[0]) if "/" in key and not key.startswith("@") else ""
+            maker = (
+                norm(key.lstrip("~").split("/")[0])
+                if "/" in key and not key.startswith("@")
+                else ""
+            )
             # a maker's own service names its models without a prefix: "anthropic" lists "claude-opus-4-5"
             own = pid if not maker and makers[pid] >= 2 else ""
             name, family = base(key), norm(info.get("family") or "")
@@ -65,11 +80,20 @@ def build(catalog: dict[str, Any], icons: list[str], version: str) -> dict[str, 
                 _vote(families, family, who, weight)
             if family:
                 family_of[name][family] += 1
-    pick = lambda table: {k: v.most_common(1)[0][0] for k, v in table.items() if v}  # noqa: E731
-    heads = {f.split("-")[0] for f in families} | {f.split("-")[0] for v in family_of.values() for f in v}
-    return {"version": version, "icons": sorted(set(icons)),
-            "models": pick(models), "families": pick(families), "family_of": pick(family_of),
-            "heads": sorted(h for h in heads if re.search(r"[a-z]{3}", h))}
+    pick = lambda table: {
+        k: v.most_common(1)[0][0] for k, v in table.items() if v
+    }  # noqa: E731
+    heads = {f.split("-")[0] for f in families} | {
+        f.split("-")[0] for v in family_of.values() for f in v
+    }
+    return {
+        "version": version,
+        "icons": sorted(set(icons)),
+        "models": pick(models),
+        "families": pick(families),
+        "family_of": pick(family_of),
+        "heads": sorted(h for h in heads if re.search(r"[a-z]{3}", h)),
+    }
 
 
 def index() -> dict[str, Any]:
@@ -96,8 +120,14 @@ def _brand(word: str, icons: set[str], loose: bool = False) -> str:
         if t in icons:
             return t
     if loose and len(word) >= 4:
-        return next((i for i in sorted(icons) if i.startswith(word.replace("-", "")) and i.endswith("-color")),
-                    next((i for i in sorted(icons) if i.startswith(word.replace("-", ""))), ""))
+        return next(
+            (
+                i
+                for i in sorted(icons)
+                if i.startswith(word.replace("-", "")) and i.endswith("-color")
+            ),
+            next((i for i in sorted(icons) if i.startswith(word.replace("-", ""))), ""),
+        )
     return ""
 
 
@@ -105,7 +135,8 @@ def icon_for(model: str, data: dict[str, Any] | None = None) -> str:
     """The icon's name for a model's name, or "" when neither source knows it.
 
     "acme-dev-anthropic-claude-opus-5-5-20260101": the longest end of the name the catalog knows (or a family it
-    knows, for a model newer than the catalog) is the model, and what comes before it a gateway's words."""
+    knows, for a model newer than the catalog) is the model, and what comes before it a gateway's words.
+    """
     data = index() if data is None else data
     icons = set(data.get("icons") or [])
     if not icons or not model:
@@ -120,8 +151,14 @@ def icon_for(model: str, data: dict[str, Any] | None = None) -> str:
         if name in models:
             found_at, maker, family = i, models[name], family_of.get(name, "")
             break
-        fam = next(("-".join(words[i:j]) for j in range(min(len(words), i + 3), i, -1)
-                    if "-".join(words[i:j]) in families), "")
+        fam = next(
+            (
+                "-".join(words[i:j])
+                for j in range(min(len(words), i + 3), i, -1)
+                if "-".join(words[i:j]) in families
+            ),
+            "",
+        )
         if fam:
             found_at, maker, family = i, families[fam], fam
             break
@@ -136,10 +173,18 @@ def icon_for(model: str, data: dict[str, Any] | None = None) -> str:
         return next((g for g in (_brand(h, icons) for h in hints) if g), "")
     # a family's own icon (Claude's spark, Gemini's) before its maker's (Anthropic's, Google's); a host that serves
     # a model under its own name (groq's llama-3.3-70b-versatile) is not its maker, the family's maker is
-    tries = [(words[found_at], False), *((w, False) for w in named), (family.split("-")[0], False),
-             (families.get(family, ""), True), (maker, True), *((h, True) for h in hints)]
+    tries = [
+        (words[found_at], False),
+        *((w, False) for w in named),
+        (family.split("-")[0], False),
+        (families.get(family, ""), True),
+        (maker, True),
+        *((h, True) for h in hints),
+    ]
     for word, loose in tries:
-        got = _brand(word, icons, loose) if word and re.search(r"[a-z]{2}", word) else ""
+        got = (
+            _brand(word, icons, loose) if word and re.search(r"[a-z]{2}", word) else ""
+        )
         if got:
             return got
     return ""

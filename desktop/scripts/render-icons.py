@@ -3,6 +3,7 @@
 # dependencies = ["pillow==12.3.0", "resvg-py==0.5.0"]
 # ///
 """Render desktop assets from the browser's canonical icon; never invoked by the application."""
+
 from __future__ import annotations
 
 import hashlib
@@ -35,9 +36,14 @@ def main():
     dock.save(ROOT / OUTPUTS[1])
 
     # Tests can detect stale raster assets without adding image libraries to the application's dependencies.
-    hashes = {name: hashlib.sha256((ROOT / name).read_bytes()).hexdigest() for name in (SOURCE, *OUTPUTS)}
+    hashes = {
+        name: hashlib.sha256((ROOT / name).read_bytes()).hexdigest()
+        for name in (SOURCE, *OUTPUTS)
+    }
     manifest = {"sha256": hashes, "size": 1024, "mac_tile": 824}
-    (ROOT / "desktop/build/icons.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    (ROOT / "desktop/build/icons.json").write_text(
+        json.dumps(manifest, indent=2) + "\n"
+    )
     print("Rendered", ", ".join(OUTPUTS))
 
 

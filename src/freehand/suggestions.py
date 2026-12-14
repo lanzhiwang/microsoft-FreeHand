@@ -1,4 +1,5 @@
 """An optional, single background prediction of the person's next message, outside the agent's transcript."""
+
 from __future__ import annotations
 
 import json
@@ -29,8 +30,11 @@ def clean(text: str) -> str:
 
 def context(entries: list[dict[str, Any]]) -> str:
     # Only public conversation text: never tool output, reasoning, project instructions, images or credentials.
-    recent = [{"role": e["type"], "text": str(e.get("text") or "")[-3000:]}
-              for e in entries if e.get("type") in ("user", "assistant")][-8:]
+    recent = [
+        {"role": e["type"], "text": str(e.get("text") or "")[-3000:]}
+        for e in entries
+        if e.get("type") in ("user", "assistant")
+    ][-8:]
     while recent and len(json.dumps(recent, ensure_ascii=False)) > MAX_CONTEXT_CHARS:
         recent.pop(0)
     return json.dumps(recent, ensure_ascii=False)
@@ -69,8 +73,9 @@ class Suggestions:
                     self.save({"turn": turn, "status": "cancelled", "text": ""})
                 except OSError:
                     pass
-            elif (self.saved.get("status") == "pending"
-                  or (turn is not None and self.saved.get("status") != "cancelled")):
+            elif self.saved.get("status") == "pending" or (
+                turn is not None and self.saved.get("status") != "cancelled"
+            ):
                 self._cancel()
                 try:
                     self.save({**self.saved, "status": "cancelled", "text": ""})
@@ -83,18 +88,26 @@ class Suggestions:
         if self.agent:
             self.agent.cancel()
 
-    def request(self, turn: str, cfg: dict[str, Any], entries: list[dict[str, Any]]) -> dict[str, Any]:
+    def request(
+        self, turn: str, cfg: dict[str, Any], entries: list[dict[str, Any]]
+    ) -> dict[str, Any]:
         with self.lock:
             if self.saved.get("turn") == turn:
                 return dict(self.saved)
             self._cancel()
             self.save({"turn": turn, "status": "pending", "text": ""})
             stop = self.stop = threading.Event()
-            threading.Thread(target=self.work, args=(turn, dict(cfg), context(entries), stop),
-                             name="freehand-suggestion", daemon=True).start()
+            threading.Thread(
+                target=self.work,
+                args=(turn, dict(cfg), context(entries), stop),
+                name="freehand-suggestion",
+                daemon=True,
+            ).start()
             return dict(self.saved)
 
-    def work(self, turn: str, cfg: dict[str, Any], text: str, stop: threading.Event) -> None:
+    def work(
+        self, turn: str, cfg: dict[str, Any], text: str, stop: threading.Event
+    ) -> None:
         reply, status = "", "empty"
         timer = threading.Timer(TIMEOUT_S, lambda: self.expire(stop))
         timer.daemon = True
@@ -103,9 +116,16 @@ class Suggestions:
             with tempfile.TemporaryDirectory(prefix="freehand-suggestion-") as td:
                 root = Path(td) / "request"
                 root.mkdir()
-                cfg.update(workdir=td, status_line=False, progress_updates=False, reasoning_effort="low",
-                           max_output_tokens=512, request_extra={}, parallel_tool_calls=True,
-                           stream_idle_timeout_ms=TIMEOUT_S * 1000)
+                cfg.update(
+                    workdir=td,
+                    status_line=False,
+                    progress_updates=False,
+                    reasoning_effort="low",
+                    max_output_tokens=512,
+                    request_extra={},
+                    parallel_tool_calls=True,
+                    stream_idle_timeout_ms=TIMEOUT_S * 1000,
+                )
                 (root / "config.json").write_text(json.dumps(cfg), encoding="utf-8")
                 (root / "prompt.md").write_text(PROMPT, encoding="utf-8")
                 agent = Agent(root)
@@ -113,7 +133,9 @@ class Suggestions:
                 agent.start()
                 request = SummaryRequest(agent)
                 request.prompt = PROMPT
-                request.items = [agent.provider.user([{"type": "input_text", "text": text}])]
+                request.items = [
+                    agent.provider.user([{"type": "input_text", "text": text}])
+                ]
                 with self.lock:
                     if stop.is_set():
                         return
@@ -127,7 +149,9 @@ class Suggestions:
                 if not calls and response.get("status") == "completed":
                     reply = clean(result)
                 status = "ready" if reply else "empty"
-        except Exception:  # noqa: BLE001 -- a suggestion is optional; do not expose service details in the composer
+        except (
+            Exception
+        ):  # noqa: BLE001 -- a suggestion is optional; do not expose service details in the composer
             status = "failed"
         finally:
             timer.cancel()

@@ -1,4 +1,5 @@
 """Shared interaction contracts and repeatable action sequences; only isolated fixtures, never model calls."""
+
 from __future__ import annotations
 
 import json
@@ -34,7 +35,12 @@ def test_menu_pointer_and_escape_contract(ui, trigger):
         click(ui, trigger)
         ui.wait_for("Boolean(document.querySelector('.pop'))")
         assert ui.eval("document.querySelectorAll('.pop').length") == 1
-        assert ui.eval(f"document.querySelector({json.dumps(trigger)}).getAttribute('aria-expanded')") == "true"
+        assert (
+            ui.eval(
+                f"document.querySelector({json.dumps(trigger)}).getAttribute('aria-expanded')"
+            )
+            == "true"
+        )
         if attempt == 0:
             review_screenshots(ui, f"menu-{trigger.lstrip('#.')}")
         click(ui, trigger)
@@ -42,10 +48,14 @@ def test_menu_pointer_and_escape_contract(ui, trigger):
     click(ui, trigger)
     key(ui, "Escape")
     assert ui.eval("!document.querySelector('.pop')")
-    assert ui.eval(f"document.activeElement === document.querySelector({json.dumps(trigger)})")
+    assert ui.eval(
+        f"document.activeElement === document.querySelector({json.dumps(trigger)})"
+    )
     click(ui, trigger)
     click(ui, "#input")
-    assert ui.eval("!document.querySelector('.pop') && document.activeElement === input")
+    assert ui.eval(
+        "!document.querySelector('.pop') && document.activeElement === input"
+    )
 
 
 @pytest.mark.parametrize("trigger", ["#more", ".workspace-menu"])
@@ -56,8 +66,15 @@ def test_tab_leaves_menu_instead_of_leaving_a_stale_popup(ui, trigger):
         key(ui, "ArrowDown")
         key(ui, "Tab", modifiers)
         assert ui.eval("!document.querySelector('.pop')")
-        assert ui.eval("document.activeElement !== document.body && document.activeElement.checkVisibility()")
-        assert ui.eval(f"document.querySelector({json.dumps(trigger)}).getAttribute('aria-expanded')") == "false"
+        assert ui.eval(
+            "document.activeElement !== document.body && document.activeElement.checkVisibility()"
+        )
+        assert (
+            ui.eval(
+                f"document.querySelector({json.dumps(trigger)}).getAttribute('aria-expanded')"
+            )
+            == "false"
+        )
 
 
 def test_menu_keyboard_navigation_does_not_type_into_the_draft(ui):
@@ -67,14 +84,19 @@ def test_menu_keyboard_navigation_does_not_type_into_the_draft(ui):
     assert ui.eval("document.activeElement.matches('.pop [role=menuitem]')")
     assert ui.eval("document.activeElement.textContent") == "Files"
     key(ui, "End")
-    assert ui.eval("document.activeElement.querySelector('.menu-label').textContent") == "Project scripts…"
+    assert (
+        ui.eval("document.activeElement.querySelector('.menu-label').textContent")
+        == "Project scripts…"
+    )
     key(ui, "Home")
     assert ui.eval("document.activeElement.textContent") == "Files"
     key(ui, "ArrowUp")
     key(ui, "Enter")
     ui.wait_for("Boolean(document.querySelector('.workspace-scripts'))")
     key(ui, "Escape")
-    assert ui.eval("!document.querySelector('.pop') && document.activeElement.matches('.workspace-menu')")
+    assert ui.eval(
+        "!document.querySelector('.pop') && document.activeElement.matches('.workspace-menu')"
+    )
 
 
 def test_model_picker_closes_when_keyboard_focus_moves_outside(ui):
@@ -82,7 +104,9 @@ def test_model_picker_closes_when_keyboard_focus_moves_outside(ui):
     ui.wait_for("document.activeElement.matches('.pop.models input')")
     key(ui, "Tab", 8)
     assert ui.eval("!document.querySelector('.pop')")
-    assert ui.eval("document.activeElement !== document.body && document.activeElement.checkVisibility()")
+    assert ui.eval(
+        "document.activeElement !== document.body && document.activeElement.checkVisibility()"
+    )
 
 
 @pytest.mark.parametrize("trigger", ["#more", ".workspace-menu", "#model"])
@@ -92,8 +116,10 @@ def test_resize_dismisses_popups_anchored_to_the_old_layout(ui, trigger):
     ui.set_viewport(390, 600)
     ui.wait_for("!document.querySelector('.pop')")
     click(ui, trigger)
-    assert ui.eval("(() => {const r = document.querySelector('.pop').getBoundingClientRect(); "
-                   "return r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight})()")
+    assert ui.eval(
+        "(() => {const r = document.querySelector('.pop').getBoundingClientRect(); "
+        "return r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight})()"
+    )
     review_screenshots(ui, f"narrow-menu-{trigger.lstrip('#.')}")
 
 
@@ -104,7 +130,12 @@ def test_opening_a_dialog_with_a_shortcut_dismisses_the_previous_menu(ui):
         key(ui, shortcut, 2)
         ui.wait_for(f"Boolean(document.querySelector('dialog{box}[open]'))")
         assert ui.eval("!document.querySelector('.pop')")
-        assert ui.eval("document.querySelector('.workspace-menu').getAttribute('aria-expanded')") == "false"
+        assert (
+            ui.eval(
+                "document.querySelector('.workspace-menu').getAttribute('aria-expanded')"
+            )
+            == "false"
+        )
         review_screenshots(ui, f"dialog-{box.lstrip('.')}")
         key(ui, "Escape")
         ui.wait_for("!dialog.open")
@@ -118,10 +149,12 @@ def test_escape_in_search_only_closes_search_and_never_interrupts_the_turn(ui):
     ui.wait_for("document.activeElement.matches('.palette-search')")
     key(ui, "Escape")
     assert ui.eval("!dialog.open && !$('drawer').hidden")
-    ui.eval("closeDrawer(); view.state.busy = true; view.state.stopping = false; "
-            "window.interrupts = 0; window.originalApi = api; "
-            "api = (url, body) => url.endsWith('/interrupt') "
-            "? (interrupts++, Promise.resolve({})) : originalApi(url, body)")
+    ui.eval(
+        "closeDrawer(); view.state.busy = true; view.state.stopping = false; "
+        "window.interrupts = 0; window.originalApi = api; "
+        "api = (url, body) => url.endsWith('/interrupt') "
+        "? (interrupts++, Promise.resolve({})) : originalApi(url, body)"
+    )
     click(ui, "#quick")
     ui.wait_for("document.activeElement.matches('.palette-search')")
     key(ui, "Escape")
@@ -137,14 +170,18 @@ def test_side_panel_keeps_keyboard_focus_after_switching_and_closing(ui):
     assert ui.eval("document.activeElement.matches('.drawer-tabs button')")
     assert ui.eval("document.activeElement.textContent") == "Files"
     click(ui, "#drawer-close")
-    assert ui.eval("$('drawer').hidden && document.activeElement.matches('.panel-toggle')")
+    assert ui.eval(
+        "$('drawer').hidden && document.activeElement.matches('.panel-toggle')"
+    )
 
 
 def test_seeded_pointer_sequences_keep_one_popup_and_preserve_the_draft(ui):
     triggers = ["#more", ".workspace-menu", "#model"]
     rng = random.Random(20261127)
     menu, panel = None, False
-    actions = triggers * 2 + [rng.choice(triggers + ["outside", "escape", "panel"]) for _ in range(36)]
+    actions = triggers * 2 + [
+        rng.choice(triggers + ["outside", "escape", "panel"]) for _ in range(36)
+    ]
     for step, action in enumerate(actions):
         ui.eval(f"applyTheme({json.dumps('dark' if step % 2 else 'light')})")
         if action in triggers:
@@ -162,8 +199,12 @@ def test_seeded_pointer_sequences_keep_one_popup_and_preserve_the_draft(ui):
         else:
             click(ui, ".panel-toggle")
             menu, panel = None, not panel
-        assert ui.eval("document.querySelectorAll('.pop').length") == int(menu is not None), (step, action)
+        assert ui.eval("document.querySelectorAll('.pop').length") == int(
+            menu is not None
+        ), (step, action)
         assert ui.eval("!$('drawer').hidden") == panel, (step, action)
-        expanded = ui.eval("[...document.querySelectorAll('[aria-expanded=true]')]"
-                           ".filter(n => n.matches('#more, .workspace-menu, #model')).length")
+        expanded = ui.eval(
+            "[...document.querySelectorAll('[aria-expanded=true]')]"
+            ".filter(n => n.matches('#more, .workspace-menu, #model')).length"
+        )
         assert expanded == int(menu is not None), (step, action)

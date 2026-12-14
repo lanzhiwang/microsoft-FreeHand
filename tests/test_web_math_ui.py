@@ -1,4 +1,5 @@
 """Native math and source highlighting in Chromium, including streaming, themes, copy and narrow viewports."""
+
 from __future__ import annotations
 
 import json
@@ -39,11 +40,15 @@ def test_native_math_layout_highlighting_and_no_remote_dependencies(page):
     show(page, SHOWCASE)
     page.wait_for("log.querySelectorAll('math').length === 5")
     assert page.eval("!log.querySelector('.m-src') && !log.querySelector('code math')")
-    assert page.eval("[...log.querySelectorAll('math')].every(m => "
-                     "m.namespaceURI === 'http://www.w3.org/1998/Math/MathML')")
+    assert page.eval(
+        "[...log.querySelectorAll('math')].every(m => "
+        "m.namespaceURI === 'http://www.w3.org/1998/Math/MathML')"
+    )
     assert page.eval("log.querySelectorAll('.code .t-k').length") >= 5
     assert page.eval("log.querySelectorAll('.code .t-a').length") >= 2
-    assert page.eval("log.querySelector('.code:nth-of-type(2) code').textContent.includes(\"agent's\")")
+    assert page.eval(
+        "log.querySelector('.code:nth-of-type(2) code').textContent.includes(\"agent's\")"
+    )
     layout = page.eval("""(() => {
       const frac = log.querySelector('mfrac'), matrix = log.querySelector('mtable');
       const num = frac.children[0].getBoundingClientRect(), den = frac.children[1].getBoundingClientRect();
@@ -61,22 +66,28 @@ def test_native_math_layout_highlighting_and_no_remote_dependencies(page):
       return Math.abs(equals[0] - equals[1]) < 1;
     })()""")
     assert page.eval("!log.querySelector('.math [style]')")
-    assert page.eval("performance.getEntriesByType('resource').every(r => new URL(r.name).origin === location.origin)")
+    assert page.eval(
+        "performance.getEntriesByType('resource').every(r => new URL(r.name).origin === location.origin)"
+    )
     review_screenshots(page, "math-and-syntax-desktop")
 
 
 def test_streamed_code_recolours_without_losing_wrap_focus_or_copy(page):
     source = 'const answer = "<safe>"; // comment'
     show(page, "```text\n" + source + "\n```")
-    page.eval("Object.defineProperty(navigator, 'clipboard', {configurable:true, "
-              "value:{writeText: async t => {window.copiedText=t}}})")
-    click(page, '[data-wrap]')
+    page.eval(
+        "Object.defineProperty(navigator, 'clipboard', {configurable:true, "
+        "value:{writeText: async t => {window.copiedText=t}}})"
+    )
+    click(page, "[data-wrap]")
     page.eval("log.querySelector('[data-wrap]').focus()")
-    page.eval(f"renderMarkdown(log.firstChild, {json.dumps('```javascript' + chr(10) + source + chr(10) + '```')})")
+    page.eval(
+        f"renderMarkdown(log.firstChild, {json.dumps('```javascript' + chr(10) + source + chr(10) + '```')})"
+    )
     assert page.eval("log.querySelector('.t-k').textContent") == "const"
     assert page.eval("log.querySelector('.code').classList.contains('wrap')")
     assert page.eval("document.activeElement.hasAttribute('data-wrap')")
-    click(page, '[data-copy]')
+    click(page, "[data-copy]")
     page.wait_for("window.copiedText !== undefined")
     assert page.eval("copiedText") == source
     # An incomplete streamed expression stays readable and becomes MathML once complete.
@@ -93,7 +104,10 @@ def test_math_and_code_themes_and_horizontal_overflow_stay_local(page):
     show(page, SHOWCASE + "\n\n" + long_math)
     colours = []
     for theme in ("light", "dark", "system"):
-        page.call("Emulation.setEmulatedMedia", {"features": [{"name": "prefers-color-scheme", "value": "dark"}]})
+        page.call(
+            "Emulation.setEmulatedMedia",
+            {"features": [{"name": "prefers-color-scheme", "value": "dark"}]},
+        )
         page.eval(f"applyTheme({json.dumps(theme)})")
         colours.append(page.eval("getComputedStyle(log.querySelector('.t-k')).color"))
         for width, height in ((1440, 900), (390, 740), (320, 620)):
@@ -105,7 +119,9 @@ def test_math_and_code_themes_and_horizontal_overflow_stay_local(page):
               formula.scrollLeft += 80;
               return formula.scrollWidth > formula.clientWidth && formula.scrollLeft > before;
             })()""")
-            page.eval("[...log.querySelectorAll('.math.display')].at(-1).scrollLeft = 0")
+            page.eval(
+                "[...log.querySelectorAll('.math.display')].at(-1).scrollLeft = 0"
+            )
     assert colours[0] != colours[1] and colours[1] == colours[2]
     page.set_viewport(390, 850)
     page.eval("log.querySelector('h2:nth-of-type(2)').scrollIntoView({block:'start'})")
@@ -113,10 +129,15 @@ def test_math_and_code_themes_and_horizontal_overflow_stay_local(page):
 
 
 def test_math_in_document_preview_is_not_translated_as_ui_chrome(page):
-    page.eval(r"$('dock').innerHTML = '<div class=\"say\">' + markdown('$\\text{Settings}$') + '</div>'")
+    page.eval(
+        r"$('dock').innerHTML = '<div class=\"say\">' + markdown('$\\text{Settings}$') + '</div>'"
+    )
     page.eval("freehandLanguage('zh')")
     page.wait_for("$('dock').querySelector('mtext')?.textContent === 'Settings'")
-    assert page.eval("$('dock').querySelector('annotation').textContent") == r"\text{Settings}"
+    assert (
+        page.eval("$('dock').querySelector('annotation').textContent")
+        == r"\text{Settings}"
+    )
 
 
 def test_inline_limits_and_formula_source_copy(page):
@@ -129,10 +150,12 @@ def test_inline_limits_and_formula_source_copy(page):
       return sub.top >= base.bottom - 1 && sup.bottom <= base.top + 1;
     })""")
     assert page.eval("log.querySelectorAll('munderover').length") == 2
-    page.eval("Object.defineProperty(navigator, 'clipboard', {configurable:true, "
-              "value:{writeText: async t => {window.copiedText=t}}})")
-    click(page, '[data-copy]')
+    page.eval(
+        "Object.defineProperty(navigator, 'clipboard', {configurable:true, "
+        "value:{writeText: async t => {window.copiedText=t}}})"
+    )
+    click(page, "[data-copy]")
     page.wait_for("window.copiedText !== undefined")
     assert page.eval("copiedText") == latex
-    click(page, '.copy-all')
+    click(page, ".copy-all")
     assert page.eval("copiedText") == message

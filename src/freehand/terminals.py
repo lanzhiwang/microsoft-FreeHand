@@ -1,4 +1,5 @@
 """User-operated PTYs. They do not send commands or output to the agent."""
+
 from __future__ import annotations
 
 import codecs
@@ -21,6 +22,7 @@ class Terminal:
             raise ValueError("Integrated terminals currently require macOS or Linux.")
         import fcntl
         import termios
+
         self.id, self.owner, self.cwd, self.name = uuid.uuid4().hex, owner, str(cwd), ""
         self.lock = threading.Lock()
         self.output, self.offset = "", 0
@@ -31,16 +33,28 @@ class Terminal:
         shell = os.environ.get("SHELL") or "/bin/bash"
         env = {**os.environ, "TERM": "xterm-256color", "COLORTERM": "truecolor"}
         try:
-            command = ([sys.executable, "__terminal__", shell] if getattr(sys, "frozen", False)
-                       else [sys.executable, "-m", "freehand.terminal_child", shell])
-            self.process = subprocess.Popen(command, cwd=cwd, stdin=slave, stdout=slave, stderr=slave,
-                                            start_new_session=True, env=env)
+            command = (
+                [sys.executable, "__terminal__", shell]
+                if getattr(sys, "frozen", False)
+                else [sys.executable, "-m", "freehand.terminal_child", shell]
+            )
+            self.process = subprocess.Popen(
+                command,
+                cwd=cwd,
+                stdin=slave,
+                stdout=slave,
+                stderr=slave,
+                start_new_session=True,
+                env=env,
+            )
         except BaseException:
             os.close(self.fd)
             raise
         finally:
             os.close(slave)
-        threading.Thread(target=self._read, daemon=True, name="freehand-terminal").start()
+        threading.Thread(
+            target=self._read, daemon=True, name="freehand-terminal"
+        ).start()
 
     def _read(self) -> None:
         decoder = codecs.getincrementaldecoder("utf-8")("replace")
@@ -66,9 +80,17 @@ class Terminal:
 
     def read(self, after: int = 0) -> dict[str, Any]:
         with self.lock:
-            return {"id": self.id, "cwd": self.cwd, "owner": self.owner, "started": self.started, "name": self.name,
-                    "output": self.output[max(0, after - self.offset):], "reset": after < self.offset,
-                    "cursor": self.offset + len(self.output), "exit": self.process.poll()}
+            return {
+                "id": self.id,
+                "cwd": self.cwd,
+                "owner": self.owner,
+                "started": self.started,
+                "name": self.name,
+                "output": self.output[max(0, after - self.offset) :],
+                "reset": after < self.offset,
+                "cursor": self.offset + len(self.output),
+                "exit": self.process.poll(),
+            }
 
     def write(self, text: str) -> None:
         if self.process.poll() is not None:
@@ -79,9 +101,11 @@ class Terminal:
         deadline = time.monotonic() + 2
         while data:
             if time.monotonic() >= deadline:
-                raise ValueError("Terminal input is blocked; only part of the paste may have been accepted.")
+                raise ValueError(
+                    "Terminal input is blocked; only part of the paste may have been accepted."
+                )
             try:
-                data = data[os.write(self.fd, data):]
+                data = data[os.write(self.fd, data) :]
             except BlockingIOError:
                 select.select([], [self.fd], [], 0.1)
             except OSError:
@@ -90,9 +114,15 @@ class Terminal:
     def resize(self, rows: int, cols: int) -> None:
         import fcntl
         import termios
+
         if self.process.poll() is None:
-            fcntl.ioctl(self.fd, termios.TIOCSWINSZ,
-                        struct.pack("HHHH", max(2, min(rows, 200)), max(10, min(cols, 500)), 0, 0))
+            fcntl.ioctl(
+                self.fd,
+                termios.TIOCSWINSZ,
+                struct.pack(
+                    "HHHH", max(2, min(rows, 200)), max(10, min(cols, 500)), 0, 0
+                ),
+            )
             os.killpg(self.process.pid, signal.SIGWINCH)
 
     def close(self) -> None:

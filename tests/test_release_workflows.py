@@ -1,4 +1,5 @@
 """Publishing must validate the release ref, not rely on an unrelated green main build."""
+
 from pathlib import Path
 import json
 import re
@@ -15,7 +16,9 @@ def job(source, name):
     return match.group(1)
 
 
-@pytest.mark.parametrize("workflow,publisher", [("release.yml", "pypi"), ("desktop-release.yml", "package")])
+@pytest.mark.parametrize(
+    "workflow,publisher", [("release.yml", "pypi"), ("desktop-release.yml", "package")]
+)
 def test_publishers_require_the_shared_checks_on_the_release_ref(workflow, publisher):
     source = (WORKFLOWS / workflow).read_text()
     checks = job(source, "checks")
@@ -36,7 +39,7 @@ def test_shared_checks_cover_supported_platforms_browser_runtime_install_and_dep
         assert command in tests
     assert "pytest --require-browser" in job(source, "ui")
     assert "--python 3.9" in job(source, "runtime-python39")
-    assert 'sh install.sh' in job(source, "install-script")
+    assert "sh install.sh" in job(source, "install-script")
     dependencies = job(source, "desktop-dependencies")
     commands = ("npm ci", "npm audit --audit-level=moderate", "npm run test:build-deps")
     positions = [dependencies.index(command) for command in commands]
@@ -91,7 +94,10 @@ def test_workflows_declare_least_privilege_permissions_and_pin_third_party_actio
 
 def test_desktop_main_ipc_handlers_validate_trusted_sender():
     main = (ROOT / "desktop" / "main.js").read_text()
-    blocks = re.findall(r"(?ms)^ipcMain\.(?:handle|on)\(\"([^\"]+)\",(.*?)(?=^\}\);|(?<=\);\n)|\Z)", main)
+    blocks = re.findall(
+        r"(?ms)^ipcMain\.(?:handle|on)\(\"([^\"]+)\",(.*?)(?=^\}\);|(?<=\);\n)|\Z)",
+        main,
+    )
     assert blocks
     for channel, body in blocks:
         if channel.startswith("notice-"):

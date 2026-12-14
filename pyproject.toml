@@ -1,18 +1,80 @@
+# ==============================================================================
+# [TOML 语法] `#` 表示单行注释(TOML 没有多行注释语法).
+# [TOML 语法] `[table_name]` 定义一个"表"(Table, 类似字典/Section). 从该行开始到下一个
+#             `[...]` 之前的键值对, 全部属于这个表.
+# [配置含义] [build-system] 是 PEP 517 / PEP 518 规定的构建系统声明表, 用于告诉构建前端
+#            (如 uv、pip、build)在打包该项目时该使用什么构建工具.
+# ==============================================================================
 [build-system]
+
+# [TOML 语法] `key = ["str1", "str2"]` 是字符串数组(Array). TOML 中键名默认裸写,
+#             值如果是字符串则必须加引号(双引号支持转义, 单引号为字面量字符串).
+# [配置含义] 声明构建本项目时所需的构建期依赖(在隔离的构建环境中安装, 不会成为运行时依赖).
+# [设计原因] 为什么严格要求 `setuptools>=77`？
+#            因为 setuptools 从 77.0.0 版本才正式支持 PEP 639(即下文中的字符串格式
+#            `license = "MIT"` 和 `license-files = [...]`). 如果使用低于 77 版的
+#            setuptools(例如系统旧环境), 构建时会直接报错或无法识别许可证元数据.
 requires = ["setuptools>=77"]
+
+# [配置含义] 指定 PEP 517 构建后端(Build Backend)的 Python 导入路径.
+# [设计原因] 当运行 `uv build` 或 `pip wheel .` 时, 前端工具会加载 `setuptools.build_meta`
+#            模块并调用其标准钩子(如 `build_wheel`、`build_sdist`)来完成打包,
+#            不再需要传统且不安全的 `setup.py`.
 build-backend = "setuptools.build_meta"
 
+
+# ==============================================================================
+# [配置含义] [project] 是 PEP 621 定义的核心项目元数据标准表, 所有现代 Python 打包工具
+#            (uv、setuptools、hatchling、flit、poetry 等)均遵循该规范.
+# ==============================================================================
 [project]
 # Published as freehand-ai because "freehand" is taken on PyPI; the command, the import package and the harness are
 # all called freehand.
+
+# [配置含义] 项目在 PyPI 仓库上注册与分发时的"包名"(即用户执行 `pip install freehand-ai` 的名称).
+# [设计原因] Python 生态允许"PyPI 分发名"、"Python 导入包名(import freehand)"和
+#            "CLI 命令名(freehand)"三者不同. 因为 PyPI 上 `freehand` 已被占用, 所以
+#            分发名加了 `-ai` 后缀, 但用户安装后依然可以直接 `import freehand` 和敲 `freehand` 命令.
 name = "freehand-ai"
+
+# [配置含义] 声明哪些标准字段不由 `[project]` 静态写死, 而是交给构建后端在构建时动态计算.
+# [设计原因] 将 `version` 设为动态, 配合下文 `[tool.setuptools.dynamic]` 从源码中读取
+#            `__version__`, 可以实现版本声明的"单一事实来源(SSOT)", 避免同时改代码和
+#            改 `pyproject.toml` 导致版本号不一致.
 dynamic = ["version"]
+
+# [配置含义] 项目的简短单行描述, 会显示在 PyPI 搜索结果和项目页顶部.
 description = "An agent harness that leaves the decisions to the model, including what stays in its context."
+
+# [配置含义] 指定项目长描述文件(Long Description)的路径.
+# [设计原因] 指定 `.md` 文件后, setuptools 会自动将其 Content-Type 识别为 `text/markdown`,
+#            确保 PyPI 页面能正确渲染 Markdown 格式的说明文档.
 readme = "README.md"
+
+# [配置含义] 遵循 PEP 639 标准的 SPDX 许可证表达式(License Expression).
+# [设计原因] 传统写法是 `license = { text = "MIT" }`, 但这种 TOML 表写法在新版 setuptools 中
+#            已被废弃(会触发 DeprecationWarning). PEP 639 统一使用标准化字符串 `"MIT"`,
+#            机器解析和合规审计更准确.
 license = "MIT"
+
+# [配置含义] PEP 639 新增字段: 声明需要随源码包(sdist)和二进制包(wheel)一起打入的许可证文件列表.
+# [设计原因] 开源合规要求分发产物必须携带版权声明. 除了项目自身的 `LICENSE`, 这里还显式包含
+#            `THIRD_PARTY_NOTICES.md`(例如模型图标等第三方资源的版权声明), 构建工具会自动
+#            将它们放入 `.whl` 包内的 `*.dist-info/licenses/` 目录中.
 license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md"]
+
+# [TOML 语法] `[{ name = "..." }]` 是"包含内联表(Inline Table)的数组".
+#             TOML 的内联表 `{ ... }` 必须写在同一行内, 键值对之间用英文逗号分隔.
+# [配置含义] 作者列表, 每个元素可包含 `name` 和/或 `email` 键. 此处仅声明组织名称.
 authors = [{ name = "Microsoft Corporation" }]
+
+# [配置含义] 供 PyPI 检索使用的关键词标签.
 keywords = ["agent", "coding-agent", "llm", "cli", "chatgpt", "openai", "anthropic", "claude"]
+
+# [TOML 语法] 多行数组语法: 数组内部允许换行、缩进以及在元素末尾保留尾随逗号(最后一行也可加逗号).
+# [配置含义] PyPI Trove Classifiers(标准分类器), 必须使用 PyPI 官方预定义的受控词汇表.
+# [设计原因] 便于用户和自动化工具按开发阶段(Alpha)、运行环境(Console)、目标受众、
+#            支持操作系统(macOS / Linux, 未列 Windows 说明主定位在类 Unix 环境)等维度筛选.
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Environment :: Console",
@@ -22,30 +84,101 @@ classifiers = [
     "Programming Language :: Python :: 3",
     "Topic :: Software Development",
 ]
+
+# [配置含义] 声明安装和运行此包所需的最低 Python 解释器版本(PEP 440 版本说明符).
+# [设计原因] 主程序本身使用了 Python 3.10+ 特性(如 `X | Y` 类型联合语法等), 因此要求 >=3.10;
+#            而上方原注释特别指出: `src/freehand/runtime` 子目录只用标准库且兼容到 Python 3.9,
+#            是因为运行时脚本会被注入到各种任务容器中执行, 容器内的 Python 版本可能更旧.
 requires-python = ">=3.10"
+
 # The runtime (src/freehand/runtime) stays stdlib-only and Python 3.9-compatible so it can run inside task
 # containers; anthropic is imported only when the Anthropic provider is used.
+
+# [配置含义] 声明核心运行时依赖(安装 `freehand-ai` 时会被自动拉取的第三方库).
+# [设计原因] 1. 使用 `>=` 给出经过验证的最低兼容版本下限(而非 `==` 锁死版本), 避免与其他库
+#               安装在同一环境时发生版本冲突(精确锁版本交给开发者本地的 `uv.lock` 负责).
+#            2. `anthropic` 虽然只在选用 Anthropic 模型时才延迟导入(lazy import), 但仍放在
+#               核心依赖中, 确保用户开箱即用无需额外安装 extra.
 dependencies = ["prompt_toolkit>=3.0.43", "rich>=13.7", "anthropic>=1.13"]
 
+
+# ==============================================================================
+# [TOML 语法] `[a.b]` 是子表(Sub-table)语法, 等价于在 `[project]` 表内嵌套了一个 `urls` 表.
+# [配置含义] 在 PyPI 项目页左侧边栏展示的相关链接, 常见标准键名包括 Homepage、Issues、Repository 等.
+# ==============================================================================
 [project.urls]
 Homepage = "https://github.com/microsoft/FreeHand"
 Issues = "https://github.com/microsoft/FreeHand/issues"
 
+
+# ==============================================================================
+# [配置含义] 定义命令行可执行入口点(Console Scripts Entry Points).
+# [设计原因] 格式为 `命令名 = "包路径.模块名:函数名"`. 安装该包时, pip/uv 会在虚拟环境的 `bin/`
+#            目录下自动生成一个名为 `freehand` 的可执行包装脚本, 执行时直接调用
+#            `freehand.cli` 模块下的 `main()` 函数. 这也是安装脚本最后能直接运行 `freehand` 的原因.
+# ==============================================================================
 [project.scripts]
 freehand = "freehand.cli:main"
 
+
+# ==============================================================================
+# [配置含义] 定义可选依赖组(Extras), 用户可通过 `pip install freehand-ai[dev]` 按需安装.
+# [设计原因] 将测试工具 `pytest` 和静态检查工具 `pyflakes` 与核心运行依赖隔离, 防止普通用户
+#            安装工具时被迫下载开发工具链.
+# [重要提示] 注意本项目把 `dev` 放在 `[project.optional-dependencies]`(PEP 621), 而不是
+#            较新的 `[dependency-groups]`(PEP 735). 这兼顾了旧版 `pip`(<25.1)
+#            的 `pip install -e ".[dev]"` 兼容性, 但在使用 `uv` 时需要注意:
+#            普通 `uv sync` 不会安装这里的内容, 必须显式加上 `--extra dev`!
+# ==============================================================================
 [project.optional-dependencies]
 dev = ["pytest>=8", "pyflakes>=3"]
 
+
+# ==============================================================================
+# [TOML 语法] `[tool.<工具名>.*]` 是 PEP 518 预留的"工具专属命名空间", 各工具只读取自己的子表.
+# [配置含义] 配置 setuptools 的动态字段解析规则(对应上方的 `dynamic = ["version"]`).
+# [设计原因] `version = { attr = "freehand.__version__" }`(TOML 内联表)指示 setuptools
+#            从 `src/freehand/__init__.py` 中提取 `__version__` 变量作为包版本号.
+#            setuptools 会优先通过 AST 静态解析该字面量, 无需完整执行包代码.
+# ==============================================================================
 [tool.setuptools.dynamic]
 version = { attr = "freehand.__version__" }
 
+
+# ==============================================================================
+# [配置含义] 配置 setuptools 自动发现 Python 包的根目录.
+# [设计原因] 采用业界推荐的 `src` 布局(src-layout)(源码位于 `src/freehand/` 下, 而非根目录):
+#            1. 防止误导入: 在项目根目录运行 `python` 或 `pytest` 时, 不会因为当前目录在 `sys.path`
+#               中而意外直接加载未安装的源码, 强制验证打包/安装后的真实状态;
+#            2. 干净隔离: 避免 `tests/`、构建脚本等根目录文件被误当作顶级 Python 包打包进 wheel.
+# ==============================================================================
 [tool.setuptools.packages.find]
 where = ["src"]
 
+
+# ==============================================================================
+# [配置含义] 声明包内需要一并打包的非 Python 数据文件(按包名映射到通配符路径数组).
+# [设计原因] setuptools 默认只会把 `.py` 文件打进 wheel, `.md`、`.json`、`.sh`、前端静态文件等
+#            默认会被忽略! 此处显式将提示词模板、图标配置与许可证、runtime shell 脚本、
+#            以及 `web/` 目录下的静态资源纳入分发包, 确保用户安装后通过 `importlib.resources`
+#            或相对路径能正常读取这些资源.
+# ==============================================================================
 [tool.setuptools.package-data]
 freehand = ["prompt.md", "model-icons.json", "model-icons.LICENSE", "runtime/*.sh", "web/*"]
 
+
+# ==============================================================================
+# [配置含义] pytest 的配置表(等同于传统独立的 `pytest.ini` 文件, 统一收口到 `pyproject.toml`).
+# ==============================================================================
 [tool.pytest.ini_options]
+
+# [配置含义] 运行测试前, 自动将 `src` 和 `tests` 目录追加到 `sys.path`.
+# [设计原因] 1. 加入 `src`: 即使环境未以可编辑模式(editable install)安装包, pytest 也能直接
+#               import 到 `freehand`;
+#            2. 加入 `tests`: 方便不同测试文件直接导入 `tests/` 下的公共辅助模块(如 `import helpers`),
+#               而无需把 `tests` 变成带 `__init__.py` 的正式包.
 pythonpath = ["src", "tests"]
+
+# [配置含义] 限定 pytest 只在 `tests/` 目录下收集测试用例.
+# [设计原因] 避免 pytest 递归扫描 `.venv`、脚本或 `src` 目录, 大幅加快测试发现速度并防止误扫描.
 testpaths = ["tests"]
