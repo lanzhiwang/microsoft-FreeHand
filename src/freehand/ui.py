@@ -1676,6 +1676,7 @@ class Interactive:
         "/mouse",
     }
 
+    # app = ui.Interactive(d, cwd, first=getattr(args, "first", None), overrides=overrides)
     def __init__(
         self,
         session_dir: Path,

@@ -63,6 +63,19 @@ class NeedLogin(AuthError):
 
 
 def home() -> Path:
+    """返回 Freehand 在本机保存凭据、配置和会话数据的根目录.
+
+    用户可以通过 `FREEHAND_HOME` 指定目录, 例如在测试、容器或多账户场景中把不同
+    环境的数据隔离开; 没有设置或设置为空时, 使用当前用户的 `~/.freehand`.
+    这个函数只计算并返回路径, 不创建目录, 也不会向终端输出任何内容. 目录会在后续
+    `freehand login` 写入凭据、创建会话或保存设置时按需创建.
+    """
+
+    # 环境变量优先, 便于用户把凭据和会话数据放到自定义磁盘、临时目录或容器挂载点.
+    # 使用 `or` 而不是只判断变量是否存在, 是为了让空字符串等同于"未配置", 继续采用默认目录.
+    # `Path.home()` 由操作系统决定当前用户的主目录, 避免把路径写死在某个平台上.
+    # 返回 Path 而不是字符串, 调用方可以直接拼接 auth.json、sessions、config.json 等路径;
+    # 此处不 mkdir 是为了让只读查询不产生副作用, 真正需要写入数据时再由写入函数创建目录.
     return Path(os.environ.get("FREEHAND_HOME") or (Path.home() / ".freehand"))
 
 

@@ -722,30 +722,246 @@ VALUE_OPTIONS = {
 def first_message(argv: list[str], commands: set[str]) -> tuple[list[str], str | None]:
     """`freehand "fix the failing test"`: a first word that is not a subcommand is treated as the session's first
     message. Returns the arguments without it, and the message."""
+
+    """从命令行参数中分离快捷用法提供的首条消息.
+
+    freehand
+    freehand --version
+    freehand -p/--print TASK [--json]
+    freehand -c/--continue
+    freehand --resume [SESSION]
+    freehand --fork/--fork-session
+    freehand --model MODEL
+    freehand --effort {low,medium,high,xhigh,max}
+    freehand --provider {openai-responses,anthropic,openai-chat}
+    freehand --api-base API_BASE
+    freehand --api-key-env API_KEY_ENV
+    freehand login [service] [--key-env NAME] [--default] [--new-account] [--port PORT] [--no-browser]
+    freehand logout [service] [--key-env NAME]
+    freehand status
+    freehand models [--provider PROVIDER] [--sync] [--catalog-url URL]
+    freehand sessions [action] [id] [--all] [--limit LIMIT] [-o/--output FILE] [--html] [-y/--yes]
+    freehand trace [id] [--request NUMBER] [--verify] [-o/--output FILE]
+    freehand skills
+    freehand mcp
+    freehand mcp list
+    freehand mcp add NAME [--url URL] [--header NAME=VALUE] [--env NAME=VALUE] [--persistent] -- COMMAND [ARGS...]
+    freehand mcp remove NAME
+    freehand mcp _daemon NAME
+    freehand mcp tools NAME [TOOL] [--json] [--timeout SECONDS]
+    freehand mcp call NAME TOOL [ARGUMENTS] [--timeout SECONDS]
+    freehand web [--port PORT] [--no-open] [--background] [--daemon] [--json]
+    freehand stats [--days DAYS] [--by-model]
+    freehand doctor
+    freehand gc [--days DAYS] [--dry-run]
+    freehand update
+    freehand check [service] [--provider PROVIDER] [--api-base URL] [--api-key-env NAME]
+                   [--model MODEL] [--effort {low,medium,high}]
+
+    `main()` 传入的可能是 `sys.argv[1:]`, 也可能是调用方提供的参数列表,
+    因此可执行文件名已经被移除. 例如, 用户执行 `freehand -p "修复测试"` 时,
+    本函数收到的 `argv` 是 `["-p", "修复测试"]`.
+
+    Freehand 还支持 `freehand "修复测试"` 这种快捷用法. 此时, 第一个不以短横线
+    开头、也不是子命令的裸参数会被视为会话的首条消息. 函数返回两个值:
+
+    * 移除首条消息后的 `argv`, 供 `argparse` 继续解析其余选项;
+    * 被移除的消息, `main()` 随后会把它保存到 `args.first`.
+
+    函数必须保留真正的选项和子命令. 它需要在 `argparse` 之前执行, 是因为首条消息
+    没有在 parser 中声明为位置参数, 而 `login` 等子命令仍然必须交给正常的命令分发流程.
+
+    用户能够得到首条消息(即返回值中的第二项不为 `None`, 并最终保存到
+    `args.first`)的完整判断条件是: 从左到右扫描参数时, 在首条消息之前只能出现
+    选项及其值, 或者 `--resume` 后的 session ID; 遇到的第一个裸参数必须既不是
+    顶层子命令, 也不能位于 `--` 之后. 下面的 `MESSAGE` 表示一个参数 token;
+    如果消息包含空格, 必须使用 shell 引号把它传成一个 token:
+
+    1. 直接把消息作为第一个裸参数: `freehand MESSAGE`.
+       例如: `freehand "修复失败的测试"`.
+
+       - freehand MESSAGE
+
+    2. 在消息前使用不带参数值的全局选项: `freehand OPTION MESSAGE`.
+       `OPTION` 可以是 `--json`、`-c`、`--continue`、`--fork` 或
+       `--fork-session`, 这些选项可以组合使用.
+
+        - freehand --json MESSAGE
+        - freehand -c MESSAGE
+        - freehand --continue MESSAGE
+        - freehand --fork MESSAGE
+        - freehand --fork-session MESSAGE
+
+    3. 在消息前使用需要参数值的全局选项: `freehand OPTION VALUE MESSAGE`.
+       `OPTION` 可以是 `--model`、`--effort`、`--provider`、`--api-base`
+       或 `--api-key-env`, 这些选项也可以和上面的布尔选项组合使用. 例如:
+       `freehand --model MODEL --effort high "修复测试"`.
+
+        - freehand --model MODEL MESSAGE
+        - freehand --effort high MESSAGE
+        - freehand --provider PROVIDER MESSAGE
+        - freehand --api-base URL MESSAGE
+        - freehand --api-key-env NAME MESSAGE
+
+    4. 恢复会话时先提供 session ID, 再提供消息: `freehand --resume SESSION MESSAGE`.
+       `--resume` 后的第一个裸参数会被当作可选的 session ID, 因此只有第二个裸参数
+       才会成为首条消息. 例如: `freehand --resume abc123 "继续修复"`.
+
+    上述选项也可以放在 `MESSAGE` 后面, 例如 `freehand "修复测试" --model MODEL`;
+    函数遇到第一个符合条件的裸参数后就立即返回, 后面的选项会留给 `argparse` 解析.
+    但 `MESSAGE` 后不能再有其他裸参数, 否则 parser 可能把它们判定为未知参数.
+
+    - 选项放在 MESSAGE 后面的情况, 例如:
+    freehand "修复测试" --model MODEL
+    freehand "修复测试" --json --model MODEL
+
+    下面几类输入不会得到首条消息:
+    - 参数为空
+    - 第一个裸参数是已知子命令
+    - 首条消息之前出现 --
+    - --resume 后只有一个裸参数时, 该参数会被当作 session ID
+    - -p/--print 与快捷消息同时使用时, main() 会报错
+    - 消息以 - 开头时会被识别为选项
+    """
+
+    # `argv` 已经由 shell 切分成参数 token, 因此引号会影响这里收到的列表:
+    # `freehand "fix the failing test"` 产生一个 token, 而 `freehand fix the failing test`
+    # 产生三个 token, 函数只能把第一个 `fix` 识别为快捷首条消息. 按 token 处理也能
+    # 让 `main([...])` 的调用行为与用户从命令行执行程序的行为保持一致.
     i = 0
     while i < len(argv):
         arg = argv[i]
+
         if arg == "--":
+            # `--` 是 argparse 约定的"选项结束标记". 遇到它时保留完整参数列表,
+            # 不再提取快捷首条消息, 因为标记后面的内容应由 parser 或具体子命令解释;
+            # 如果把下一个参数误认为首条消息, 就会改变 `--` 的标准命令行语义.
+            # 只有参数完全等于 `--` 时才会进入这里, `---` 或 `"a -- b"` 都不会进入.
             return argv, None
+
         if arg.startswith("-"):
+            # 以短横线开头的 token 通常是选项. 只有已知需要值的选项才同时跳过下一个
+            # token; 布尔开关只前进一个 token. 这样可以避免模型名、任务文本等选项值被
+            # 错误地识别为快捷首条消息.
             i += 2 if arg in VALUE_OPTIONS else 1
+
+            # `--resume` 的 session ID 是可选的, 所以它没有放入 `VALUE_OPTIONS`.
+            # 如果后面跟着的裸 token 既不是另一个选项, 也不是子命令, 就把它作为
+            # session ID 一并跳过; 否则 `--resume login` 中的 `login` 仍需正常分发.
             if (
                 arg == "--resume"
                 and i < len(argv)
                 and not argv[i].startswith("-")
                 and argv[i] not in commands
             ):
+                # 跳过可选的 session ID
                 i += 1  # its optional session ID
             continue
+
         if arg in commands:
+            # 已知的顶层子命令不是首条消息. 返回原始列表, 让 argparse 解析子命令及其
+            # 位置参数; 这个判断必须位于下面的通用裸参数判断之前.
             return argv, None
+
+        # 其他裸 token 就是快捷用法中的首条消息. 只移除这个 token, 保留前后可能
+        # 存在的选项, 并把消息单独返回给交互式会话使用.
+        """
+        >>> argv = ["message"]
+        >>> i = 0
+        >>> argv[:0]
+        []
+        >>> argv[1:]
+        []
+        >>> argv[:i] + argv[i + 1 :], argv[i]
+        ([], 'message')
+
+        >>> argv = ["--continue", "MESSAGE"]
+        >>> i = 1
+        >>> argv[:1]
+        ['--continue']
+        >>> argv[2:]
+        []
+        >>> argv[:i] + argv[i + 1 :], argv[i]
+        (['--continue'], 'MESSAGE')
+        >>>
+
+        >>> argv = ["--model", "MODEL", "MESSAGE"]
+        >>> i = 2
+        >>> argv[:2]
+        ['--model', 'MODEL']
+        >>> argv[3:]
+        []
+        >>> argv[:i] + argv[i + 1 :], argv[i]
+        (['--model', 'MODEL'], 'MESSAGE')
+        >>>
+
+        >>> argv = ["修复测试", "--model", "MODEL"]
+        >>> i = 0
+        >>> argv[:0]
+        []
+        >>> argv[1:]
+        ['--model', 'MODEL']
+        >>> argv[:i] + argv[i + 1 :], argv[i]
+        (['--model', 'MODEL'], '修复测试')
+        >>>
+
+        >>> argv = ["修复测试", "--json", "--model", "MODEL"]
+        >>> i = 0
+        >>> argv[:0]
+        []
+        >>> argv[1:]
+        ['--json', '--model', 'MODEL']
+        >>> argv[:i] + argv[i + 1 :], argv[i]
+        (['--json', '--model', 'MODEL'], '修复测试')
+        >>>
+        """
         return argv[:i] + argv[i + 1 :], arg
+
+    # 如果所有 token 都是选项、选项值或子命令, 就不存在快捷首条消息. 此时返回
+    # 原始列表, 确保 argparse 能够看到并处理所有参数.
     return argv, None
 
 
 def parse(parser: argparse.ArgumentParser, argv: list[str]) -> argparse.Namespace:
     """`mcp add NAME -- COMMAND ...`: before Python 3.12 argparse rejects what follows `--` once options came before
     it, so the server's command is taken off first and handed over as it is."""
+
+    """
+    freehand
+    freehand --version
+    freehand -p/--print TASK [--json]
+    freehand -c/--continue
+    freehand --resume [SESSION]
+    freehand --fork/--fork-session
+    freehand --model MODEL
+    freehand --effort {low,medium,high,xhigh,max}
+    freehand --provider {openai-responses,anthropic,openai-chat}
+    freehand --api-base API_BASE
+    freehand --api-key-env API_KEY_ENV
+    freehand login [service] [--key-env NAME] [--default] [--new-account] [--port PORT] [--no-browser]
+    freehand logout [service] [--key-env NAME]
+    freehand status
+    freehand models [--provider PROVIDER] [--sync] [--catalog-url URL]
+    freehand sessions [action] [id] [--all] [--limit LIMIT] [-o/--output FILE] [--html] [-y/--yes]
+    freehand trace [id] [--request NUMBER] [--verify] [-o/--output FILE]
+    freehand skills
+    freehand mcp
+    freehand mcp list
+    freehand mcp add NAME [--url URL] [--header NAME=VALUE] [--env NAME=VALUE] [--persistent] -- COMMAND [ARGS...]
+    freehand mcp remove NAME
+    freehand mcp _daemon NAME
+    freehand mcp tools NAME [TOOL] [--json] [--timeout SECONDS]
+    freehand mcp call NAME TOOL [ARGUMENTS] [--timeout SECONDS]
+    freehand web [--port PORT] [--no-open] [--background] [--daemon] [--json]
+    freehand stats [--days DAYS] [--by-model]
+    freehand doctor
+    freehand gc [--days DAYS] [--dry-run]
+    freehand update
+    freehand check [service] [--provider PROVIDER] [--api-base URL] [--api-key-env NAME]
+                   [--model MODEL] [--effort {low,medium,high}]
+
+    """
+
     cut = argv.index("--") if "--" in argv else -1
     if cut > 0 and "mcp" in argv[:cut]:
         args = parser.parse_args(argv[:cut])
@@ -801,40 +1017,83 @@ def pick_session(cwd: Path, wanted: str | None, latest: bool) -> Path | None:
 def run_interactive(
     cwd: Path, args: argparse.Namespace, overrides: dict[str, Any]
 ) -> int:
+    """根据命令行场景创建或恢复会话, 并启动交互式 UI.
+
+    `freehand` 不带 `-p` 时会进入这个函数. 它可能创建当前目录的新会话,
+    也可能根据 `-c` 或 `--resume` 找到已有会话; 如果用户指定 `--fork`,
+    则在已有会话的副本上继续. 这里把一次命令行启动转换成 `ui.Interactive`
+    所需的会话目录和临时配置, 最后由 `app.run()` 接管终端交互.
+    """
+
+    # 交互式 UI 需要从终端读取按键和输入. 脚本、管道或 CI 通常没有 TTY,
+    # 继续启动 UI 会导致无法正常交互, 因此提示这类调用改用 `freehand -p`.
     if not sys.stdin.isatty():
         print(
             'The interactive session needs a terminal; use `freehand -p "<task>"` for scripts.',
             file=sys.stderr,
         )
         return 2
+
+    # 只有确认当前进程拥有终端后才加载交互式模块, 避免非交互调用在无用的 UI
+    # 初始化上浪费时间, 也让本函数的失败路径保持简单.
     from freehand import session, ui
 
+    # 没有 `-c` 或 `--resume` 时, d 保持为 None, 表示用户要开始一个新会话.
+    # `-c` 会让 pick_session 选择当前目录最近的会话; `--resume ID` 会按 ID
+    # 前缀查找会话; 单独使用 `--resume` 时 args.resume 是空字符串, 转换为 None
+    # 后会进入选择列表. 找不到可恢复的会话时, pick_session 也会返回 None.
     d = (
         pick_session(cwd, args.resume or None, args.cont)
         if (args.cont or args.resume is not None)
         else None
     )
+
+    # 这里记录的是"实际找到并准备恢复的会话", 而不是用户是否写过 --resume.
+    # 如果没有找到旧会话, 后面会按新建会话处理, 不能错误地套用恢复会话的规则.
     resumed = d is not None
+
+    # `--fork` 只对已找到的旧会话有意义. 复制后继续工作可以保留原会话的
+    # transcript 和状态不变, 适合用户想尝试另一条修改路径、又不想覆盖原对话的场景.
     if d is not None and getattr(
         args, "fork", False
     ):  # --fork: go on in a copy; the session picked stays as it was
         before = d.name
         d = session.fork(d)
         print(f"Forked {before} into {d.name}.", file=sys.stderr)
+
     if d is None:
+        # 新目录或没有找到目标会话时, 先检查该目录是否已经做过信任选择.
+        # `None` 表示从未选择过, 此时通过 ask_trust 让用户决定是否加载项目的
+        # AGENTS.md 和 skills; 用户按 Esc 取消时返回 None, 命令应立即结束,
+        # 避免在用户尚未作出选择时创建会话.
         if session.trust(cwd) is None and ask_trust(cwd) is None:
             return 0
+
+        # interactive=True 让新会话按交互模式初始化; overrides 只作用于本次会话,
+        # 例如命令行指定的模型或 provider, 不会在这里悄悄改写全局默认配置.
         d = session.create(cwd, interactive=True, overrides=overrides)
+
+    # `first` 是 `freehand "首条消息"` 这种快捷写法提取出的消息; 使用 getattr
+    # 是为了兼容直接构造 Namespace 或旧调用方没有 first 字段的情况. 对恢复的
+    # 会话, overrides 仍会传入 UI, 后面再按会话兼容性细分处理.
     app = ui.Interactive(
         d, cwd, first=getattr(args, "first", None), overrides=overrides
     )
+
     if resumed:
+        # 已有会话的 transcript 使用创建它时的 provider 格式. 恢复时如果允许
+        # provider、api_base 或 api_key_env 改变, 旧 transcript 可能无法继续发送,
+        # 所以这些绑定会话的连接参数必须忽略, 并明确告知用户.
         bound = [k for k in ("provider", "api_base", "api_key_env") if k in overrides]
         if bound:  # the transcript is in the session's provider format
             print(
                 f"Ignored for a resumed session: {', '.join('--' + k.replace('_', '-') for k in bound)}.",
                 file=sys.stderr,
             )
+
+        # 模型和推理强度不会改变旧会话的 provider 格式, 可以作为本次恢复操作的
+        # 临时配置使用. 直接更新 agent.cfg 而不写回 settings, 避免一次恢复命令
+        # 意外改变以后新会话的默认值.
         for (
             key,
             value,
@@ -843,6 +1102,9 @@ def run_interactive(
         ):  # model and effort apply to it, without becoming defaults
             if key not in bound:
                 app.agent.cfg[key] = value
+
+    # UI 负责读取输入、显示模型输出并保存会话状态; 返回值直接作为 CLI 的退出码,
+    # 这样 Ctrl-C、正常退出或 UI 报错都能传回调用 shell.
     return app.run()
 
 
@@ -1458,7 +1720,16 @@ def cmd_update(args: argparse.Namespace) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    # main 同时服务于真实命令行入口和测试/其他 Python 代码的直接调用, 因此允许调用方显式传入 argv.
+    # 直接执行 `freehand` 时 argv=None, 必须从 sys.argv 中去掉程序路径; 传入列表时则复制一份以避免修改调用方数据.
     raw = sys.argv[1:] if argv is None else list(argv)
+    # 场景一: 直接执行 `freehand -p "修复测试"` 时, argv=None, sys.argv 可能是
+    # ["/usr/local/bin/freehand", "-p", "修复测试"], 因此 raw 是 ["-p", "修复测试"].
+    # 场景二: 测试或其他代码调用 main(["--version"]) 时, argv 是 ["--version"]; 此时
+    # sys.argv 仍是启动 Python 程序时的完整参数列表, 但 raw 使用调用方传入的 ["--version"].
+
+    # Windows 尚未提供 Freehand 所需的 POSIX bash, 因此在真正执行命令前提前给出 WSL2 指引.
+    # help/version 仍允许通过, 方便用户查看用法或版本, 而不会因为平台限制挡住这两个只读操作.
     if sys.platform == "win32" and not any(
         a in ("-h", "--help", "--version") for a in raw
     ):
@@ -1471,14 +1742,67 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
         return 2
+
+    """
+    freehand
+    freehand --version
+    freehand -p/--print TASK [--json]
+    freehand -c/--continue
+    freehand --resume [SESSION]
+    freehand --fork/--fork-session
+    freehand --model MODEL
+    freehand --effort {low,medium,high,xhigh,max}
+    freehand --provider {openai-responses,anthropic,openai-chat}
+    freehand --api-base API_BASE
+    freehand --api-key-env API_KEY_ENV
+    freehand login [service] [--key-env NAME] [--default] [--new-account] [--port PORT] [--no-browser]
+    freehand logout [service] [--key-env NAME]
+    freehand status
+    freehand models [--provider PROVIDER] [--sync] [--catalog-url URL]
+    freehand sessions [action] [id] [--all] [--limit LIMIT] [-o/--output FILE] [--html] [-y/--yes]
+    freehand trace [id] [--request NUMBER] [--verify] [-o/--output FILE]
+    freehand skills
+    freehand mcp
+    freehand mcp list
+    freehand mcp add NAME [--url URL] [--header NAME=VALUE] [--env NAME=VALUE] [--persistent] -- COMMAND [ARGS...]
+    freehand mcp remove NAME
+    freehand mcp _daemon NAME
+    freehand mcp tools NAME [TOOL] [--json] [--timeout SECONDS]
+    freehand mcp call NAME TOOL [ARGUMENTS] [--timeout SECONDS]
+    freehand web [--port PORT] [--no-open] [--background] [--daemon] [--json]
+    freehand stats [--days DAYS] [--by-model]
+    freehand doctor
+    freehand gc [--days DAYS] [--dry-run]
+    freehand update
+    freehand check [service] [--provider PROVIDER] [--api-base URL] [--api-key-env NAME]
+                   [--model MODEL] [--effort {low,medium,high}]
+    """
+    # 这段字符串集中记录支持的命令形态, 便于维护者在构建 argparse 配置时对照完整的 CLI 设计.
+    # 它是函数体中的普通字符串表达式, 不会显示给用户, 也不会参与参数解析; 真正的帮助文本由 argparse 生成.
+
+    # freehand
     parser = argparse.ArgumentParser(
         prog="freehand",
         description="An agent harness that leaves the decisions to the model. "
         "Run without a command for an interactive session in the current directory.",
     )
+    # 先创建一个顶层 parser, 接收全局选项和后续的子命令; 所有子 parser 最终都会共享这套入口.
+    # 不带子命令时 parser 仍能成功解析, 后面的分支会把它解释为当前目录的交互式会话.
+    # `prog` 指定命令行程序的显示名称; 例如执行 `freehand --help` 时, 帮助信息会以 `usage: freehand ...` 开头.
+    # freehand 本身也可以不带任何子命令, 用于启动当前目录的交互式会话.
+
+    # 版本参数使用 argparse 的内置 version action, 因此不进入后续业务分发, 打印后直接以成功状态退出.
+    # 这种设计适合脚本通过 `freehand --version` 检测安装版本, 也避免无意义地初始化会话或读取配置.
+    # freehand --version
     parser.add_argument(
         "--version", action="version", version=f"freehand {__version__}"
     )
+    # `action="version"` 表示传入 `--version` 时打印版本并立即退出; `version` 指定要打印的文本,
+    # 这里的 f-string 会将 `__version__` 插入其中, 例如输出 `freehand 0.1.0`.
+
+    # 全局选项必须在子命令之前注册, 因为它们既适用于交互式会话, 也适用于 `-p/--print` 的无交互运行.
+    # 例如 `--model` 和 `--provider` 会影响后面创建的会话, 而 `--json` 控制脚本化输出格式.
+    # freehand -p/--print TASK [--json]
     parser.add_argument(
         "-p",
         "--print",
@@ -1487,12 +1811,22 @@ def main(argv: list[str] | None = None) -> int:
         help="run TASK without the interactive UI; "
         "activity goes to stderr, the final summary to stdout. `-p -` reads TASK from standard input",
     )
+    # `dest="task"` 将 `-p/--print` 的值保存到 `args.task`, 供后续执行无交互任务时读取.
+    # `metavar="TASK"` 只设置帮助信息中的值占位符, 例如显示 `-p TASK`, 不改变 `args.task`.
+    # -p/--print 需要一个任务值:
+    # freehand -p "修复测试"
+    # 也可以使用: freehand -p -
+    # 此时任务内容从标准输入读取.
+
     parser.add_argument(
         "--json",
         action="store_true",
         help="with -p: print one JSON event per line on stdout "
         "(text, tool_start, tool_end, context_edit, ..., then result)",
     )
+    # `store_true` 是布尔开关; 指定 `--json` 时 args.json 为 True, 否则为 False.
+
+    # freehand -c/--continue
     parser.add_argument(
         "-c",
         "--continue",
@@ -1500,6 +1834,10 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="continue the most recent session in this directory (with -p: TASK is its next message)",
     )
+    # `dest="cont"` 指定解析结果的属性名; 使用 `-c/--continue` 后通过 `args.cont` 判断是否继续会话.
+    # `store_true` 让 `-c/--continue` 成为布尔开关; 未指定时为 False, 指定时 args.cont 为 True.
+
+    # freehand --resume [SESSION]
     parser.add_argument(
         "--resume",
         nargs="?",
@@ -1507,6 +1845,15 @@ def main(argv: list[str] | None = None) -> int:
         metavar="SESSION",
         help="resume a session by ID (prefix), or pick one from this directory",
     )
+    # `nargs="?"` 表示 `--resume` 后面的 SESSION 可有可无; 省略时使用 `const=""`, 最多接收一个值.
+    # `const=""` 表示只写 `--resume` 而不提供 SESSION 时, 使用空字符串作为参数值.
+    # 与 `default` 的区别: `default` 处理整个选项缺失, `const` 处理选项出现但省略其值.
+    # `metavar="SESSION"` 将 `--resume` 的可选值显示为 `SESSION`, 例如帮助中显示 `--resume [SESSION]`.
+    # --resume 是可选参数值, 可以单独使用, 也可以带会话 ID:
+    # freehand --resume
+    # freehand --resume SESSION_ID
+
+    # freehand --fork/--fork-session
     parser.add_argument(
         "--fork",
         "--fork-session",
@@ -1514,32 +1861,55 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="with --resume or -c: go on in a copy of the session, leaving it as it was",
     )
+    # `dest="fork"` 将 `--fork/--fork-session` 的布尔结果保存到 `args.fork`, 供后续判断是否复制会话.
+    # `store_true` 让 `--fork/--fork-session` 成为布尔开关; 指定后 args.fork 为 True, 表示复制会话再继续.
+
+    # freehand --model MODEL
     parser.add_argument("--model", dest="session_model", help="model for this session")
+    # `dest="session_model"` 将 `--model` 的值保存到 `args.session_model`, 作为本次会话的模型名.
+
+    # freehand --effort {low,medium,high,xhigh,max}
     parser.add_argument(
         "--effort",
         dest="session_effort",
         choices=["low", "medium", "high", "xhigh", "max"],
         help="reasoning effort for this session",
     )
+    # `dest="session_effort"` 将 `--effort` 的值保存到 `args.session_effort`, 作为本次会话的推理强度.
+
+    # freehand --provider {openai-responses,anthropic,openai-chat}
     parser.add_argument(
         "--provider",
         choices=["openai-responses", "anthropic", "openai-chat"],
         help="the model API: OpenAI Responses (default; ChatGPT sign-in or OPENAI_API_KEY), Anthropic "
         "(ANTHROPIC_API_KEY) or any OpenAI-compatible Chat Completions service (needs --api-base)",
     )
+
+    # freehand --api-base API_BASE
     parser.add_argument(
         "--api-base",
         help="API base URL, e.g. https://openrouter.ai/api/v1 for --provider openai-chat",
     )
+
+    # freehand --api-key-env API_KEY_ENV
     parser.add_argument(
         "--api-key-env", help="environment variable that holds the API key"
     )
+
+    # 子命令把一个入口拆成 login、models、mcp 等相互独立的参数空间, 避免所有选项混在同一层.
+    # dest="command" 让后续逻辑知道用户选择了哪条路径; 没有子命令时它保持 None, 表示进入会话模式.
     sub = parser.add_subparsers(dest="command")
+    # `dest="command"` 将子命令名保存到 `args.command`, 例如执行 `freehand login` 时值为 `"login"`.
+
+    # 每个 sub.add_parser 都只负责声明语法和默认值, 真正执行哪个函数由末尾的 set_defaults(func=...) 决定.
+    # 这样解析逻辑与业务逻辑分离, 新增子命令时可以只扩展对应的 parser 和 handler.
+    # freehand login [service] [--key-env NAME] [--default] [--new-account] [--port PORT] [--no-browser]
     p = sub.add_parser(
         "login",
         help="Continue with ChatGPT (your ChatGPT plan), or save an API key: "
         "`login openai`, `login anthropic`",
     )
+
     p.add_argument(
         "service",
         nargs="?",
@@ -1547,118 +1917,203 @@ def main(argv: list[str] | None = None) -> int:
         choices=["chatgpt", *KEY_SERVICES],
         help="chatgpt (the default) signs in through the browser; openai and anthropic ask for an API key",
     )
+    # `nargs="?"` 表示登录服务参数可省略或只接收一个值; 省略时使用默认服务 `chatgpt`.
+    # `default="chatgpt"` 表示 `login` 未指定 service 时, args.service 默认为 `"chatgpt"`.
+    # login service 中的 service 都是可选的. 省略时默认为 chatgpt.
+
     p.add_argument(
         "--key-env",
         metavar="NAME",
         help="save a key under this variable's name instead, for a gateway "
         'or another service that config.json names with "api_key_env"',
     )
+    # `metavar="NAME"` 将 `--key-env` 的值显示为 `NAME`, 表示这里应填写环境变量名称.
+
     p.add_argument(
         "--default", action="store_true", help="make this the provider of new sessions"
     )
+    # `store_true` 让 `--default` 成为布尔开关; 指定后 args.default 为 True, 将当前服务设为默认服务.
+
     p.add_argument(
         "--new-account", action="store_true", help="register another ChatGPT account"
     )
+    # `store_true` 让 `--new-account` 成为布尔开关; 指定后 args.new_account 为 True, 注册另一个账户.
+
     p.add_argument(
         "--port",
         type=int,
         default=auth.DEFAULT_PORT,
         help="local callback port (default 1455)",
     )
+    # `default=auth.DEFAULT_PORT` 表示 `login` 未指定 `--port` 时, 使用认证模块定义的回调端口.
+
     p.add_argument(
         "--no-browser",
         action="store_true",
         help="print the sign-in link instead of opening a browser",
     )
+    # `store_true` 让 `--no-browser` 成为布尔开关; 指定后 args.no_browser 为 True, 不自动打开浏览器.
+
     p.set_defaults(func=cmd_login)
+    # `set_defaults(func=cmd_login)` 为 `login` 子命令绑定处理函数; 解析后 `main` 会调用 `cmd_login(args)`.
+
+    # freehand logout [service] [--key-env NAME]
     p = sub.add_parser(
         "logout",
         help="revoke and remove the ChatGPT sign-in, or remove a saved API key",
     )
+
     p.add_argument(
         "service", nargs="?", default="chatgpt", choices=["chatgpt", *KEY_SERVICES]
     )
+    # `nargs="?"` 表示退出登录的服务参数可省略或只接收一个值; 省略时默认处理 `chatgpt`.
+    # `default="chatgpt"` 表示 `logout` 未指定 service 时, args.service 默认为 `"chatgpt"`.
+    # logout service 中的 service 都是可选的. 省略时默认为 chatgpt.
+
     p.add_argument(
         "--key-env",
         metavar="NAME",
         help="remove the key saved under this variable's name",
     )
+    # `metavar="NAME"` 将 `logout --key-env` 的值显示为 `NAME`, 表示要移除的环境变量名称.
+
     p.set_defaults(func=cmd_logout)
+    # `set_defaults(func=cmd_logout)` 为 `logout` 子命令绑定处理函数; 解析后通过 `args.func(args)` 执行退出逻辑.
+
+    # freehand status
     sub.add_parser(
         "status", help="show the sign-in and which API keys are there"
     ).set_defaults(func=cmd_status)
+    # `set_defaults(func=cmd_status)` 为 `status` 子命令绑定处理函数, 负责显示登录状态和 API 密钥状态.
+
+    # freehand models [--provider PROVIDER] [--sync] [--catalog-url URL]
     p = sub.add_parser(
         "models", help="list the models you can use, or sync pricing/context windows"
     )
+
     p.add_argument(
         "--provider",
         choices=["openai-responses", "anthropic", "openai-chat"],
         help="default: the provider of new sessions",
     )
+
     p.add_argument(
         "--sync",
         action="store_true",
         help="refresh models.json context windows and pricing from the model catalog (models.dev)",
     )
+    # `store_true` 让 `--sync` 成为布尔开关; 指定后 args.sync 为 True, 执行模型目录同步.
+
     p.add_argument("--catalog-url", help="override the catalog JSON URL for --sync")
+
     p.set_defaults(func=cmd_models)
+    # `set_defaults(func=cmd_models)` 为 `models` 子命令绑定处理函数, 负责列出或同步模型信息.
+
+    # freehand sessions [action] [id] [--all] [--limit LIMIT] [-o/--output FILE] [--html] [-y/--yes]
     p = sub.add_parser("sessions", help="list, export or delete sessions")
+
     p.add_argument(
         "action", nargs="?", choices=["list", "export", "rm"], default="list"
     )
+    # `nargs="?"` 表示 sessions 的操作参数可省略或只接收一个值; 省略时默认执行 `list`.
+    # `default="list"` 表示 `sessions` 未指定 action 时, args.action 默认为 `"list"`.
+    # sessions action id 中的两个位置参数都是可选的:
+    # - action 可选值为 list、export、rm, 默认为 list
+    # - id 是会话 ID 或其前缀
+
     p.add_argument("id", nargs="?", help="session ID (a unique prefix is enough)")
+    # `nargs="?"` 表示会话 ID 可省略或只接收一个值; 省略时命令使用当前目录中的默认会话范围.
+
     p.add_argument(
         "--all", action="store_true", help="list sessions from every directory"
     )
+    # `store_true` 让 `--all` 成为布尔开关; 指定后 args.all 为 True, 列出所有目录中的会话.
+
     p.add_argument("--limit", type=int, default=30)
+    # `default=30` 表示 `sessions` 未指定 `--limit` 时, 最多显示 30 条会话.
+
     p.add_argument(
         "-o",
         "--output",
         help="export: write to this file instead of stdout (.html for a web page)",
     )
+
     p.add_argument(
         "--html",
         action="store_true",
         help="export: a self-contained web page instead of Markdown",
     )
+    # `store_true` 让 `--html` 成为布尔开关; 指定后 args.html 为 True, 导出自包含 HTML 页面.
+
     p.add_argument("-y", "--yes", action="store_true", help="rm: do not ask")
+    # `store_true` 让 `-y/--yes` 成为布尔开关; 指定后 args.yes 为 True, 删除会话时跳过确认.
+
     p.set_defaults(func=cmd_sessions)
+    # `set_defaults(func=cmd_sessions)` 为 `sessions` 子命令绑定处理函数, 负责列出、导出或删除会话.
+
+    # freehand trace [id] [--request NUMBER] [--verify] [-o/--output FILE]
     p = sub.add_parser(
         "trace", help="what each model call of a session was sent and got back"
     )
+
     p.add_argument(
         "id",
         nargs="?",
         help="session ID (a unique prefix; default: the latest session here)",
     )
+    # `nargs="?"` 表示 trace 的会话 ID 可省略或只接收一个值; 省略时使用当前目录的最新会话.
+    # trace id 中的 id 是可选的. 省略时使用当前目录中的最新会话.
+
     p.add_argument(
         "--request", type=int, help="print request N exactly as it was sent (JSON)"
     )
+
     p.add_argument(
         "--verify",
         action="store_true",
         help="rebuild every request and check it against its hash",
     )
+    # `store_true` 让 `--verify` 成为布尔开关; 指定后 args.verify 为 True, 校验所有请求的哈希值.
+
     p.add_argument(
         "-o", "--output", help="--request: write to this file instead of stdout"
     )
+
     p.set_defaults(func=cmd_trace)
+    # `set_defaults(func=cmd_trace)` 为 `trace` 子命令绑定处理函数, 负责查看或校验模型调用记录.
+
+    # freehand skills
     sub.add_parser(
         "skills", help="list the skills a session here is told about"
     ).set_defaults(func=cmd_skills)
+    # `set_defaults(func=cmd_skills)` 为 `skills` 子命令绑定处理函数, 负责列出当前目录可用的技能.
+
+    # freehand mcp
     p = sub.add_parser(
         "mcp",
         help="MCP servers: list, add, remove; `tools` and `call` reach one from a command",
     )
+
     p.set_defaults(func=cmd_mcp)
+    # `set_defaults(func=cmd_mcp)` 为 `mcp` 子命令绑定处理函数, 负责列出、添加、调用或移除 MCP 服务.
+
     m = p.add_subparsers(dest="action")
+    # `dest="action"` 将 MCP 子命令名保存到 `args.action`, 例如 `freehand mcp tools` 的值为 `"tools"`.
+
+    # freehand mcp list
     m.add_parser("list", help="the servers in config.json")
+
+    # freehand mcp add NAME [--url URL] [--header NAME=VALUE] [--env NAME=VALUE] [--persistent] -- COMMAND [ARGS...]
     a = m.add_parser(
         "add",
         help="add a server: `add NAME -- COMMAND [ARGS...]` or `add NAME --url URL`",
     )
+
     a.add_argument("server", metavar="NAME")
+    # `metavar="NAME"` 只改变帮助信息中位置参数的占位符, 表示这里应填写 MCP 服务器名称.
+
     a.add_argument("--url", help="a server reached over HTTP")
+
     a.add_argument(
         "--header",
         action="append",
@@ -1666,6 +2121,10 @@ def main(argv: list[str] | None = None) -> int:
         metavar="NAME=VALUE",
         help="a header for --url; ${VAR} is taken from the environment at each call",
     )
+    # `append` 每遇到一个 `--header` 就追加一个值, 多个参数会组成列表, 而不是互相覆盖.
+    # `default=[]` 表示没有传入 `--header` 时, args.header 使用空列表.
+    # `metavar="NAME=VALUE"` 提示 `--header` 的格式, 例如 `Authorization=Bearer token`.
+
     a.add_argument(
         "--env",
         action="append",
@@ -1673,38 +2132,82 @@ def main(argv: list[str] | None = None) -> int:
         metavar="NAME=VALUE",
         help="a variable for the server's process; ${VAR} is taken from the environment at each call",
     )
+    # `append` 每遇到一个 `--env` 就追加一个值; 例如两次传参会得到 ["A=1", "B=2"].
+    # `default=[]` 表示没有传入 `--env` 时, args.env 使用空列表.
+    # `metavar="NAME=VALUE"` 提示 `--env` 的格式, 例如 `DEBUG=1`.
+
     a.add_argument(
         "--persistent",
         action="store_true",
         help="keep a stdio server running in the background across calls (idle timeout 5 min)",
     )
+    # `store_true` 让 `--persistent` 成为布尔开关; 指定后 args.persistent 为 True, 保持服务进程运行.
+
     a.add_argument(
         "argv",
         nargs="*",
         metavar="COMMAND",
         help="after `--`: the command that starts the server",
     )
+    # `nargs="*"` 表示启动命令参数可以有零个或多个, 解析结果 `args.argv` 始终是列表.
+    # `metavar="COMMAND"` 将服务器启动命令显示为 `COMMAND`, 例如帮助中提示 `COMMAND [COMMAND ...]`.
+    # mcp add 中的 argv 可以有零个或多个值, 但命令需要放在 -- 后面, 例如:
+    # freehand mcp add demo -- python server.py --port 8000
+    # 这里的 argv 实际上是: ["python", "server.py", "--port", "8000"]
+
+    # freehand mcp remove NAME
     m.add_parser("remove", help="remove a server").add_argument(
         "server", metavar="NAME"
     )
+    # `metavar="NAME"` 只改变 `mcp remove` 帮助信息中位置参数的占位符, 表示要移除的服务器名称.
+
+    # freehand mcp _daemon NAME
     d_mcp = m.add_parser("_daemon", help=argparse.SUPPRESS)
+    # `help=argparse.SUPPRESS` 会从 `freehand mcp --help` 中隐藏 `_daemon` 子命令, 但仍允许程序内部使用它.
+    # freehand mcp _daemon server 是内部隐藏命令, 主要由程序启动后台 MCP 服务使用, 通常不会出现在帮助信息中.
+
     d_mcp.add_argument("server", metavar="NAME")
+    # `metavar="NAME"` 将隐藏的 `mcp _daemon` 位置参数显示为服务器名称占位符.
+
+    # freehand mcp tools NAME [TOOL] [--json] [--timeout SECONDS]
     t = m.add_parser(
         "tools",
         help="a server's tools; with a tool's name, its description and input schema",
     )
+
     t.add_argument("server", metavar="NAME")
+    # `metavar="NAME"` 将 `mcp tools` 的位置参数显示为服务器名称占位符.
+
     t.add_argument("tool", nargs="?")
+    # `nargs="?"` 表示 `mcp tools` 的工具名可省略或只接收一个值; 省略时列出服务器的全部工具.
+    # mcp tools 中的 tool 是可选的:
+    # freehand mcp tools SERVER
+    # freehand mcp tools SERVER TOOL
+    # 省略 tool 时列出所有工具.
+
     t.add_argument(
         "--json", action="store_true", help="every tool with its schema, as JSON"
     )
+    # `store_true` 让 `--json` 成为布尔开关; 指定后 args.json 为 True, 以 JSON 输出工具信息.
+
+    # freehand mcp call NAME TOOL [ARGUMENTS] [--timeout SECONDS]
     c = m.add_parser(
         "call",
         help='call a tool: `call NAME TOOL \'{"key": "value"}\'` (`-` reads the JSON from stdin)',
     )
+
     c.add_argument("server", metavar="NAME")
+    # `metavar="NAME"` 将 `mcp call` 的位置参数显示为服务器名称占位符.
+
     c.add_argument("tool")
+
     c.add_argument("arguments", nargs="?", default="{}")
+    # `default="{}"` 表示 `mcp call` 未提供 arguments 时, 使用表示空 JSON 对象的字符串.
+    # `nargs="?"` 表示工具参数 JSON 可省略或只接收一个值; 省略时使用空对象 `{}`.
+    # mcp call 中的 arguments 是可选的, 省略时默认为字符串 "{}", 表示空 JSON 对象:
+    # freehand mcp call SERVER TOOL
+    # freehand mcp call SERVER TOOL '{"path": "README.md"}'
+
     for x in (t, c):
         x.add_argument(
             "--timeout",
@@ -1712,102 +2215,181 @@ def main(argv: list[str] | None = None) -> int:
             default=120.0,
             help="seconds to wait for the server (default 120)",
         )
+    # `default=120.0` 表示 `mcp tools` 和 `mcp call` 未指定 `--timeout` 时等待 120 秒.
+
+    # freehand web [--port PORT] [--no-open] [--background] [--daemon] [--json]
     p = sub.add_parser(
         "web", help="the interface in a browser window, served to this machine only"
     )
+
     p.add_argument(
         "--port", type=int, default=0, help="port on 127.0.0.1 (default: any free one)"
     )
+    # `default=0` 表示 `web` 未指定 `--port` 时, 让操作系统自动选择一个空闲端口.
+
     p.add_argument(
         "--no-open",
         action="store_true",
         help="print the address instead of opening a browser",
     )
+    # `store_true` 让 `--no-open` 成为布尔开关; 指定后 args.no_open 为 True, 不自动打开浏览器.
+
     p.add_argument(
         "--background",
         action="store_true",
         help="for the desktop app: use the server running in the background, or start one that outlives "
         "the app, and print its address as one JSON line",
     )
+    # `store_true` 让 `--background` 成为布尔开关; 指定后 args.background 为 True, 使用后台服务器.
+
     p.add_argument(
         "--daemon", action="store_true", help=argparse.SUPPRESS
     )  # the background server itself
+    # `help=argparse.SUPPRESS` 会从 `freehand web --help` 中隐藏 `--daemon`, 但程序仍可通过该选项启动后台服务.
+    # `store_true` 让隐藏参数 `--daemon` 成为布尔开关; 指定后 args.daemon 为 True, 启动后台服务进程.
+
     p.add_argument(
         "--json",
         action="store_true",
         help="print the address as one JSON line and open nothing "
         "(what the desktop app uses)",
     )
+    # `store_true` 让 `--json` 成为布尔开关; 指定后 args.json 为 True, 以一行 JSON 输出地址.
+
     p.set_defaults(func=cmd_web)
+    # `set_defaults(func=cmd_web)` 为 `web` 子命令绑定处理函数, 负责启动或连接浏览器界面服务.
+
+    # freehand stats [--days DAYS] [--by-model]
     p = sub.add_parser(
         "stats",
         help="token use: Freehand, and Codex and Claude Code from their local logs",
     )
+
     p.add_argument("--days", type=float, default=7, help="period in days (default 7)")
+    # `default=7` 表示 `stats` 未指定 `--days` 时, 统计最近 7 天的数据.
+
     p.add_argument("--by-model", action="store_true", help="one row per tool and model")
+    # `store_true` 让 `--by-model` 成为布尔开关; 指定后 args.by_model 为 True, 按工具和模型分别统计.
+
     p.set_defaults(func=cmd_stats)
+    # `set_defaults(func=cmd_stats)` 为 `stats` 子命令绑定处理函数, 负责统计令牌使用量.
+
+    # freehand doctor
     sub.add_parser(
         "doctor", help="offline environment and security self-check (no API calls)"
     ).set_defaults(func=cmd_doctor)
+    # `set_defaults(func=cmd_doctor)` 为 `doctor` 子命令绑定处理函数, 负责执行离线环境自检.
+
+    # freehand gc [--days DAYS] [--dry-run]
     p = sub.add_parser(
         "gc",
         help="reclaim disk space under ~/.freehand (old trash, orphan traces, snapshots)",
     )
+
     p.add_argument(
         "--days",
         type=float,
         default=30,
         help="clean trash and outputs older than this many days (default 30)",
     )
+    # `default=30` 表示 `gc` 未指定 `--days` 时, 清理超过 30 天的旧数据.
+
     p.add_argument(
         "--dry-run",
         action="store_true",
         help="show what would be removed without deleting anything",
     )
+    # `store_true` 让 `--dry-run` 成为布尔开关; 指定后 args.dry_run 为 True, 只显示清理计划而不删除.
+
     p.set_defaults(func=cmd_gc)
+    # `set_defaults(func=cmd_gc)` 为 `gc` 子命令绑定处理函数, 负责清理 Freehand 产生的旧文件和数据.
+
+    # freehand update
     sub.add_parser(
         "update",
         help="upgrade Freehand with the tool that installed it (uv, pipx or pip)",
     ).set_defaults(func=cmd_update)
+    # `set_defaults(func=cmd_update)` 为 `update` 子命令绑定处理函数, 负责使用安装工具升级 Freehand.
+
+    # freehand check [service] [--provider PROVIDER] [--api-base URL] [--api-key-env NAME]
+    #                [--model MODEL] [--effort {low,medium,high}]
     p = sub.add_parser(
         "check", help="live check of a provider or sign-in with a tiny agent run"
     )
+
     p.add_argument(
         "service",
         nargs="?",
         choices=[*KEY_SERVICES],
         help="service preset (e.g. gemini, deepseek)",
     )
+    # `nargs="?"` 表示 check 的服务参数可省略或只接收一个值; 省略时使用默认配置的服务.
+    # check service 中的 service 是可选的. 省略时使用当前配置; 如果指定, 则可以使用服务预设, 例如 gemini 或 deepseek.
+
     p.add_argument(
         "--provider",
         default=argparse.SUPPRESS,
         choices=["openai-responses", "anthropic", "openai-chat"],
     )
+    # `default=argparse.SUPPRESS` 表示省略 `--provider` 时不创建 args.provider 属性, 以保留"未覆盖"的状态.
+    # 这样 cmd_check 可以区分"未提供 provider"和"明确提供 provider"的两种情况.
+
     p.add_argument("--api-base", default=argparse.SUPPRESS, help="API base URL")
+    # `default=argparse.SUPPRESS` 表示省略 `--api-base` 时不创建 args.api_base 属性, 以保留"未覆盖"的状态.
+    # 因此 cmd_check 可以判断调用方是否明确指定了 API 地址.
+
     p.add_argument(
         "--api-key-env",
         default=argparse.SUPPRESS,
         help="environment variable holding the API key",
     )
+    # `default=argparse.SUPPRESS` 表示省略 `--api-key-env` 时不创建 args.api_key_env 属性.
+    # 因此 cmd_check 可以判断调用方是否明确指定了 API 密钥环境变量.
+
     p.add_argument(
         "--model",
         help=f"model slug (default: preset model, or {CHECK_MODEL} on ChatGPT)",
     )
+
     p.add_argument(
         "--effort",
         default="low",
         choices=["low", "medium", "high"],
         help="reasoning effort (default low)",
     )
+    # `default="low"` 表示 `check` 未指定 `--effort` 时, 使用低推理强度.
+
     p.set_defaults(func=cmd_check)
+    # `set_defaults(func=cmd_check)` 为 `check` 子命令绑定处理函数, 负责执行服务连接和代理运行检查.
+
+    # first_message 需要先判断某个裸单词是不是子命令; 例如 `freehand login` 的 login 不能被当成任务文本.
+    # 从 choices 取键名比手写列表更可靠, 新增 sub.add_parser 后会自动进入识别集合.
     commands = set(sub.choices)
+    # `sub.choices` 的类型是 dict[str, argparse.ArgumentParser], 值类似
+    # {"login": <ArgumentParser>, "logout": <ArgumentParser>, "mcp": <ArgumentParser>}, 保存顶层子命令及其解析器.
+    # `commands` 的类型是 set[str], 值是所有顶层子命令名称的集合, 例如 `{"login", "logout", "mcp", ...}`.
+
+    # 在 argparse 之前先处理快捷用法 `freehand "fix the failing test"`: 把首个裸单词移到 first,
+    # 让它不会被误认为未知位置参数; 带 `-p`、子命令或 `--` 的输入则原样交给 argparse.
     rest, first = first_message(sys.argv[1:] if argv is None else list(argv), commands)
+    # rest 是移除首条消息后的 `argv`, 供 `argparse` 继续解析其余选项;
+    # first 被移除的消息, `main()` 随后会把它保存到 `args.first`.
+
+    # parse 封装了 parser.parse_args, 并额外处理 `mcp add NAME -- COMMAND ...` 的尾部命令参数.
+    # 统一在这里解析后, 后续代码只需要读取 Namespace, 不必关心参数来自 sys.argv 还是函数调用.
     args = parse(parser, rest)
+
+    # first_message 的结果不是 argparse 自动生成的字段, 所以在解析完成后显式挂到 Namespace 上,
+    # 让交互式 UI 和其他调用方可以统一从 args.first 读取首条消息.
     args.first = first
+    # 同时使用裸任务文本和 `-p/--print TASK` 会产生两个任务来源; 提前报错可以避免执行歧义.
     if first is not None and args.task is not None:
         parser.error(f"give the task once: after -p, or as {first!r} without -p")
+
     from freehand import session
 
+    # 除 web 外的命令都依赖配置; 在发起网络请求、创建会话或执行子命令前先校验配置, 错误可以尽早返回.
+    # web 是恢复入口, 即使 config.json 损坏也应能打开浏览器面板, 因此特意跳过这一步.
     try:
         if (
             args.command != "web"
@@ -1816,11 +2398,26 @@ def main(argv: list[str] | None = None) -> int:
     except (
         session.SettingsError
     ) as exc:  # going on would mean the defaults, and writing over the file
+        # 配置错误属于用户输入问题, 用 stderr 和非零状态报告, 便于 shell 脚本和用户分别处理.
         print(exc, file=sys.stderr)
         return 2
+
     if args.command:
+        # 子命令都通过 set_defaults 写入 func, 因此这里无需再维护 command 到函数的 if/elif 映射表.
+        # int() 统一处理 handler 的返回值, 确保 main 始终向进程返回整数退出状态.
         return int(args.func(args))
+
+    # 没有 command 时, 程序进入会话模式; 这些全局选项要整理成 overrides 传给 session/UI, 而不是写回默认配置.
+    # 过滤空值可以区分"这次没有覆盖"与"这次明确指定了有效值", 避免无意中改变持久化设置.
     cwd = Path.cwd()
+    """
+    >>> from pathlib import Path
+    >>> cwd = Path.cwd()
+    >>> cwd
+    PosixPath('/Users/huzhi/work/code/py_code/microsoft/FreeHand')
+    >>>
+    """
+
     overrides = {
         k: v
         for k, v in (
@@ -1832,6 +2429,9 @@ def main(argv: list[str] | None = None) -> int:
         )
         if v
     }
+
+    # OpenAI 兼容 Chat Completions 服务无法仅凭 provider 名称工作, 还必须知道地址和模型.
+    # 在创建会话前验证这两个依赖, 能把配置错误变成清晰的命令行提示, 而不是稍后的网络失败.
     if args.provider == "openai-chat" and not (args.api_base and args.session_model):
         print(
             "--provider openai-chat needs --api-base and --model (for example --api-base https://openrouter.ai/api/v1 "
@@ -1839,10 +2439,15 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
         return 2
+
     if args.task is not None:
+        # `-p/--print` 面向脚本和 CI: 任务只执行一次, 结果可写入 stdout, 活动信息由 run_print 管理.
+        # cont/resume 仍沿用同一套 overrides, 让脚本也能继续或恢复已有会话.
         return run_print(
             args.task, cwd, overrides, args.json, cont=args.cont, resume=args.resume
         )
+
+    # 没有任务文本时保留交互式 UI, 适合用户在终端中逐轮对话; args.first 会成为可选的首条消息.
     return run_interactive(cwd, args, overrides)
 
 

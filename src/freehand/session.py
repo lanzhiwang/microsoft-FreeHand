@@ -26,6 +26,9 @@ from freehand.runtime import auth, providers
 from freehand.runtime.agent import DEFAULT_CONFIG, base_model
 
 PROMPT = Path(__file__).resolve().parent / "prompt.md"
+# /Users/huzhi/work/code/py_code/microsoft/FreeHand/src/freehand/session.py
+# /Users/huzhi/work/code/py_code/microsoft/FreeHand/src/freehand/prompt.md
+
 DEFAULT_MODEL = "gpt-6.1-sol"
 DEFAULT_MODELS = {
     providers.RESPONSES: DEFAULT_MODEL,
@@ -44,11 +47,21 @@ DISPLAY_NOTE = (
     "or system temporary directory. Adding an image to your transcript lets you inspect it; it does not "
     "display it in your\nreply.\n"
 )
+"""
+## 显示图像
+在网页和桌面界面中, 您可以使用 `![描述](图像路径.png)` 在回复中展示本地图像.
+路径可以是绝对路径, 也可以是相对于工作目录的相对路径. 图像必须位于工作目录、会话目录
+或系统临时目录中. 将图像添加到对话记录中仅供您查看; 它并不会直接显示在您的
+回复中.
+"""
+
 # Appended to the system prompt in interactive sessions only; headless runs use prompt.md unchanged.
 INTERACTIVE_NOTE = (
     "\nThis is an interactive session with a person. A reply without a tool call ends your turn and is "
     "shown to them; their next message continues the session.\n"
 )
+# 这是一次与人的互动对话. 若回复中不包含工具调用, 则意味着你的回合结束, 该回复会呈现给对方: 对方的下一条消息将继续此对话.
+
 USER_SETTINGS = (
     "model",
     "reasoning_effort",
@@ -264,6 +277,8 @@ MODELS_TTL_S = 24 * 3600
 
 
 def sessions_dir() -> Path:
+    # Path(os.environ.get("FREEHAND_HOME") or (Path.home() / ".freehand"))
+    # Path(os.environ.get("FREEHAND_HOME") or (Path.home() / ".freehand")) / "sessions"
     return auth.home() / "sessions"
 
 
@@ -718,6 +733,7 @@ def new_config(
     return config
 
 
+# session.create(cwd, interactive=True, overrides=overrides)
 def create(
     cwd: Path | None,
     *,
@@ -727,32 +743,336 @@ def create(
     worktree: dict[str, Any] | None = None,
     web: bool = False,
 ) -> Path:
+    """创建一个可供运行时使用的会话目录, 并返回该目录的路径.
+
+    用户执行 `freehand` 开始新会话、使用 Web 界面打开会话, 或从已有会话分叉时,
+    都需要先调用这个函数准备运行时文件. 函数本身不向终端打印模型回复; 它写入的
+    `prompt.md`、`config.json` 和 `session.json` 会被后续的 Agent 或 UI 读取,
+    用户看到的模型输出由后续运行流程触发.
+
+    参数说明:
+
+    * `cwd`: 用户工作目录. 通常是当前项目的 `Path`, 例如 `Path.cwd()`; 传入 `None`
+      表示会话不属于用户项目, 函数会在 `$FREEHAND_HOME/workspaces/<session-id>` 创建隔离目录,
+      并自动把 `project` 设为 `False`. 这种场景适合没有项目目录的后台任务或隔离会话.
+
+    * `interactive`: 是否按交互式会话初始化, 只能是 `True` 或 `False`. `True` 会把
+      `INTERACTIVE_NOTE` 写入会话的 `prompt.md`, 并让 `new_config()` 使用交互式配置;
+      `False` 用于 headless 任务, 不追加交互说明. 这个参数独立于 `web`.
+
+    create() 的 interactive 参数表示"这个会话是否需要和用户进行交互式、多轮对话", 它和使用的界面类型不是同一个概念.
+
+    当 interactive=True 时, create() 会:
+    - 在 prompt.md 中追加 INTERACTIVE_NOTE
+    - 调用 new_config(..., interactive=True, ...)
+    - 让配置使用交互式模式, 例如不限制模型轮数, 并默认启用进度更新
+    - 让后续 Agent 等待用户的下一条消息继续对话
+
+    当 interactive=False 时, create() 会:
+    - 不追加 INTERACTIVE_NOTE
+    - 按 headless 模式生成配置
+    - 适合一次性任务、脚本或 CI 调用
+    - 任务完成后通常直接结束, 不等待用户继续输入
+
+    在实际代码中, 主要有以下几种情况.
+
+    1. 用户直接运行 freehand, 进入终端交互模式
+    命令行没有使用 -p, 并且需要创建新会话时, run_interactive() 会调用:
+    d = session.create(cwd, interactive=True, overrides=overrides)
+    例如:
+    freehand
+    或者:
+    freehand "修复失败的测试"
+    这里的会话需要接收用户的后续输入, 因此使用: interactive=True
+    如果用户使用 --resume 恢复已有会话, 通常不会重新调用 create(); 如果使用 --fork, 则会复制旧会话继续运行.
+
+    2. 用户使用 freehand -p 执行一次性任务
+    在 headless 模式下, 如果没有找到可以继续使用的旧会话, run_print() 会创建:
+    d = session.create(cwd, interactive=False, overrides=overrides)
+    例如:
+    freehand -p "运行测试并修复失败"
+    或者:
+    echo "检查项目中的类型错误" | freehand -p -
+    这种调用面向脚本、管道和 CI. 用户已经通过命令参数提供了任务, 程序执行任务并输出结果, 不需要启动交互式终端, 所以设置为:
+    interactive=False
+    这里的 False 只表示会话运行模式是 headless, 并不代表模型不能调用工具; 模型仍然可以执行 bash 等工具, 只是不会等待用户在同一个终端中继续输入.
+
+    3. Web 或桌面界面创建新会话
+    Web 服务创建会话时使用:
+    session.create(cwd, interactive=True, web=True)
+    Web 界面是交互式的, 用户可以发送多条消息, 所以 interactive=True. 同时由于 Web 界面支持显示本地图片, 还传入:
+    web=True
+    这两个参数分别控制不同的事情:
+    interactive=True  # 是否是多轮交互会话
+    web=True          # 是否追加 Web 图片展示说明
+    如果是 Web 中的工作树会话, 代码同样使用:
+    session.create(
+        target,
+        interactive=True,
+        worktree={...},
+        web=True,
+    )
+    因此, Web 会话最终会同时追加:
+    INTERACTIVE_NOTE
+    DISPLAY_NOTE
+
+    4. 终端 UI 中执行 /new 创建新会话
+    用户在交互式终端中输入:
+    /new
+    UI 会创建一个新的交互式会话:
+    session.create(
+        self.cwd,
+        interactive=True,
+        overrides={**self.overrides, **self.permissions()},
+    )
+    虽然这是一个"新会话", 但它仍然运行在终端交互界面中, 因此必须设置为 True. 创建完成后, UI 会清除当前输入并开始新的交互流程.
+
+    5. 从已有对话分支或回溯
+    控制层在从已有会话创建分支时使用:
+    d = session.create(
+        self.cwd,
+        interactive=True,
+        project=session.project_path(session.info(self.dir)) is not None,
+    )
+    这种分支仍然会被用户继续操作, 所以使用 interactive=True. 之后代码会复制原会话的:
+    - config.json
+    - prompt.md
+    - snapshots.json
+    - journal.jsonl
+    - 图片
+    - 文件快照
+    然后从分支点继续对话.
+
+    6. 用户登录或切换凭据后重新创建当前会话
+    当当前会话的凭据不可用, 但用户登录了新的服务后, UI 中的 adopt_credentials() 可能会创建一个新的会话:
+    d = session.create(
+        self.cwd,
+        interactive=True,
+        overrides=self.permissions(),
+    )
+    这个场景仍然属于终端交互会话, 只是重新按照当前可用的 provider 和凭据创建配置, 所以使用 True.
+
+    7. 使用 session.fork() 分叉会话时
+    session.fork() 内部不会固定写死 interactive=True, 而是读取原会话的设置:
+    new = create(
+        Path(src.get("cwd") or Path.cwd()),
+        interactive=bool(src.get("interactive", True)),
+        project=project_path(src) is not None,
+    )
+    这意味着:
+    - 原会话是交互式会话: 分支也是 interactive=True
+    - 原会话是 headless 会话: 分支也是 interactive=False
+    - 旧会话没有 interactive 字段时, 默认按 True 处理, 兼容较早版本创建的会话
+    这样设计是为了保持分支会话的运行模式与原会话一致, 而不是因为所有分支都天然是交互式的.
+
+    可以用下面的表概括:
+    ┌─────────────────────────────────────┬─────────────┬──────────────────────────────────────┐
+    │              使用场景                │ interactive │                 原因                 │
+    ├─────────────────────────────────────┼─────────────┼──────────────────────────────────────┤
+    │ freehand 创建终端会话                 │ True       │  用户会继续输入多轮消息               │
+    ├─────────────────────────────────────┼─────────────┼──────────────────────────────────────┤
+    │ freehand "任务" 创建终端会话           │ True        │  首条消息后仍进入交互 UI              │
+    ├─────────────────────────────────────┼─────────────┼──────────────────────────────────────┤
+    │ freehand -p TASK 新建 headless 会话   │ False      │  脚本执行一次任务后结束               │
+    ├─────────────────────────────────────┼─────────────┼──────────────────────────────────────┤
+    │ freehand -p - 从 stdin 读取任务       │   False     │  面向管道和自动化调用                 │
+    ├─────────────────────────────────────┼─────────────┼──────────────────────────────────────┤
+    │ Web 新建会话                         │  True.      │  Web 用户可以持续对话                 │
+    ├─────────────────────────────────────┼─────────────┼──────────────────────────────────────┤
+    │ Web 工作树会话                        │  True       │  工作树只是工作目录不同, 交互方式不变    │
+    ├─────────────────────────────────────┼─────────────┼──────────────────────────────────────┤
+    │ 终端 /new                           │  True       │  仍由交互式 UI 管理                   │
+    ├─────────────────────────────────────┼─────────────┼──────────────────────────────────────┤
+    │ 交互会话分支                          │  True.      │  分支后继续和用户交互                 │
+    ├─────────────────────────────────────┼─────────────┼──────────────────────────────────────┤
+    │ headless 会话分支                     │  False.    │  保持原会话的 headless 模式           │
+    └─────────────────────────────────────┴─────────────┴──────────────────────────────────────┘
+
+    因此, 判断标准是: 调用方是否准备让用户继续在同一个会话中输入消息. 准备继续交互时设置 True; 只执行一次任务并返回结果时设置 False.
+
+    * `overrides`: 本次会话的临时配置覆盖字典, 可以是 `None` 或 `dict[str, Any]`.
+      常见键包括 `model`、`reasoning_effort`、`provider`、`api_base` 和 `api_key_env`;
+      它们会传给 `new_config()` 并写入当前会话的 `config.json`, 不直接修改全局设置.
+
+    * `project`: 是否把会话当作项目会话, 默认是 `True`. 为 `True` 时会根据项目的信任
+      状态决定 `project_instructions`, 允许后续上下文加载项目的 `AGENTS.md` 和 skills;
+      为 `False` 时强制关闭项目指令. 当 `cwd` 为 `None` 时, 函数会强制使用 `False`.
+
+    * `worktree`: 工作树元数据, 可以是 `None` 或包含 `project`、`branch`、`base` 等字段的字典,
+      例如 `{"project": "/repo", "branch": "feature", "base": "main"}`. 普通项目会话传
+      `None`; 工作树会话传入它, 以便使用原项目路径判断信任状态, 并把分支信息写入 `session.json`.
+
+    create() 的 worktree 参数表示: 当前 Freehand 会话是否运行在一个由 Freehand 为项目创建的独立 Git worktree 中.
+    它和普通会话的区别是: session.create(cwd, interactive=True), 表示直接在 cwd 中运行;
+    session.create(
+        target,
+        interactive=True,
+        worktree={
+            "project": cwd,
+            "branch": "fh/task",
+            "base": "main",
+        },
+        web=True,
+    )
+    表示:
+    - 原项目目录是 cwd
+    - 实际会话工作目录是新建的 target
+    - target 是 Git 的 linked worktree
+    - 会话运行在指定的新分支上
+    - 后续可以把这个分支合并回原项目
+
+    需要注意, create() 本身不会执行 git worktree add. 它只负责接收已经创建好的 worktree 路径和元数据, 写入会话配置. 真正创建 Git worktree 的函数是 gitflow.new_worktree().
+
+    什么场景下 worktree 不是 None
+    生产代码中, 主要是在 Web 界面创建"独立分支会话"时传入非 None 的 worktree.
+    在 server.py (/Users/huzhi/work/code/py_code/microsoft/FreeHand/src/freehand/server.py) 中, Web 服务的会话创建接口接收:
+    def create(self, cwd: Path | None, worktree: Any = None) -> Controller:
+    当请求中带有 worktree 信息, 并且 cwd 不为空时, 代码进入:
+    if worktree and cwd is not None:
+    然后调用:
+    target = gitflow.new_worktree(cwd, worktree.get("branch"), base)
+    Git worktree 创建成功后, 再调用:
+    d = session.create(
+        target,
+        interactive=True,
+        worktree={
+            "project": cwd,
+            "branch": worktree["branch"],
+            "base": base,
+        },
+        web=True,
+    )
+    因此, 用户通过 Web 或桌面界面请求"在新分支中开始一个会话"时, worktree 才会被设置成字典, 而不是 None.
+    请求数据大致是:
+    {
+        "cwd": "/path/to/project",
+        "worktree": {
+            "branch": "fh/task",
+            "base": "main"
+        }
+    }
+    服务端会把它转换为传给 session.create() 的内部元数据:
+    {
+        "project": Path("/path/to/project"),
+        "branch": "fh/task",
+        "base": "main",
+    }
+    其中:
+    - project: 原始项目目录
+    - branch: 新 worktree 要创建的分支
+    - base: 新分支的起点, 可为空
+
+    * `web`: 是否为 Web 或桌面界面准备提示词, 只能是 `True` 或 `False`, 默认是 `False`.
+      为 `True` 时会把 `DISPLAY_NOTE` 追加到 `prompt.md`, 告诉模型当前界面支持本地图片展示;
+      为 `False` 时保持终端和 headless 会话的基础提示词. 它可以和 `interactive` 独立组合.
+
+    Freehand 主要支持三类使用界面:
+
+    ┌──────────────────┬─────────────────────────────────────┬──────────────────────────────────────────────────────────────────────┐
+    │     界面类型      │              使用方式                 │                                 特点                                 │
+    ├──────────────────┼─────────────────────────────────────┼──────────────────────────────────────────────────────────────────────┤
+    │ 终端交互界面       │ freehand                             │ 在当前终端中进行多轮对话, 支持工具调用、继续会话、/new、/resume 等   │
+    ├──────────────────┼─────────────────────────────────────┼──────────────────────────────────────────────────────────────────────┤
+    │ 无交互命令行界面    │ freehand -p "任务" 或 freehand -p -  │ 面向脚本、管道和 CI, 执行一次任务后输出结果; --json 可输出 JSON 事件 │
+    ├──────────────────┼─────────────────────────────────────┼──────────────────────────────────────────────────────────────────────┤
+    │ Web / 桌面界面    │ freehand web, 或桌面 Electron 应用    │ 在浏览器或桌面窗口中进行多轮对话, 支持本地图片展示                   │
+    └──────────────────┴─────────────────────────────────────┴──────────────────────────────────────────────────────────────────────┘
+
+    终端交互界面由 run_interactive() 启动. 例如: freehand
+    也可以把第一条消息直接放在命令后: freehand "修复失败的测试"
+
+    无交互界面由 run_print() 处理: freehand -p "运行测试并修复错误"
+    从标准输入读取任务: echo "检查项目中的类型错误" | freehand -p -
+    脚本需要逐行读取事件时, 可以使用: freehand -p "运行测试" --json
+
+    Web 界面通过以下命令启动: freehand web
+    它会在本机启动服务并打开浏览器. 也可以指定端口或禁止自动打开浏览器: freehand web --port 8080 --no-open
+    桌面应用使用 Electron 作为外壳, 实际复用 Freehand 的本地 Web 界面. 项目说明中也明确了 desktop/ 是围绕 Web 界面的 Electron shell.
+
+    需要注意, interactive=True 表示"会话支持用户继续输入并进行多轮对话", 不只代表终端界面. 终端交互、Web 界面和桌面界面都属于交互式会话; freehand -p 才是 headless、无交互模式.
+
+    返回值是新建会话目录的 `Path`. 调用方拿到该路径后, 才会继续启动 Agent 或 UI;
+    因此创建文件本身不会立即触发模型请求或用户可见的模型回复.
+    """
+
+    # 会话 ID 同时包含时间和随机后缀: 时间便于用户在 sessions 列表中判断先后,
+    # 随机后缀避免同一秒内启动多个 Freehand 进程时发生目录名冲突.
     sid = time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6]
+
+    # 每个会话拥有独立目录, 运行时随后会在这里保存 prompt、配置、transcript、日志和状态.
     d = sessions_dir() / sid
+    # Path(os.environ.get("FREEHAND_HOME") or (Path.home() / ".freehand")) / "sessions" / sid
+
     d.mkdir(parents=True)
+
     if cwd is None:
+        # 没有关联用户工作目录的会话使用独立 workspace, 例如后台或隔离会话.
+        # 这类会话不能加载项目指令, 也不能让清理会话时误删用户正在使用的项目文件,
+        # 所以必须同时关闭 project, 并在 Freehand home 下创建专用工作目录.
         project = False
         # Outside the session: trashing its conversation must not remove files a branch still works on.
         cwd = (auth.home() / "workspaces" / sid).resolve()
+        # Path(os.environ.get("FREEHAND_HOME") or (Path.home() / ".freehand")) / "workspaces" / sid
         cwd.mkdir(parents=True)
+
+    # prompt.md 是模型收到的基础提示. Web 会话额外获得图片展示说明, 交互式会话
+    # 额外获得"回复后等待用户下一条消息"的说明; headless 会话则保持原始 prompt.
     prompt = PROMPT.read_text(encoding="utf-8")
+    """
+    在 session.py 中, PROMPT 变量定义为:
+    PROMPT = Path(__file__).resolve().parent / "prompt.md"
+    因此, PROMPT 本身不是提示词文本, 而是一个 Path 对象.
+    在当前源码目录中:
+    PROMPT == Path(
+        "/Users/huzhi/work/code/py_code/microsoft/FreeHand/src/freehand/prompt.md"
+    )
+    安装到其他环境后, 路径前缀会随安装位置变化, 但它始终指向 freehand 包目录下的 prompt.md 文件.
+
+    $ ls /Users/huzhi/work/code/py_code/microsoft/FreeHand/src/freehand/prompt.md
+    /Users/huzhi/work/code/py_code/microsoft/FreeHand/src/freehand/prompt.md
+    $
+    """
+
     prompt += DISPLAY_NOTE if web else ""
+
     (d / "prompt.md").write_text(
         prompt + (INTERACTIVE_NOTE if interactive else ""), encoding="utf-8"
     )
+    """
+    d 是当前会话目录. 例如:
+    Path(os.environ.get("FREEHAND_HOME") or (Path.home() / ".freehand")) / "sessions" / sid
+    ~/.freehand/sessions/20261219-143012-a1b2c3/
+    因此: d / "prompt.md"
+    表示当前会话自己的提示词文件: ~/.freehand/sessions/20261219-143012-a1b2c3/prompt.md
+    write_text() 把组合后的文本写入当前会话目录的 prompt.md
+    """
+
+    # new_config 合并用户设置和本次命令行 overrides. interactive 会影响后续输出方式,
+    # 例如交互式运行不限制模型轮数并默认显示进度; overrides 只针对当前新会话生效.
     config = new_config(cwd, interactive=interactive, overrides=overrides)
+
     # Decided once, when the session starts: a folder the person has not said they trust keeps its AGENTS.md and
     # project skills out of the context, wherever the session was started from.
     # a worktree of a project (its own branch and folder) is trusted as the project's main folder is
+    # 项目信任在会话创建时固定下来: 用户没有信任目录时, AGENTS.md 和项目 skills
+    # 不会进入模型上下文, 避免模型在用户明确同意前读取项目指令.
+    # worktree 的信任判断使用原项目路径, 而不是 worktree 的临时工作目录.
     trusted_in = Path(worktree["project"]) if worktree else cwd
     config.setdefault(
         "project_instructions", trust(trusted_in) is True if project else False
     )
     if not project:
+        # 隔离会话明确禁用项目指令, 并把模型的工作目录绑定到专用 workspace,
+        # 这样后续 bash 工具和上下文构造不会意外回到调用者的项目目录.
         config.update(workdir=str(cwd), project_instructions=False)
+    # 先把完整配置写入会话目录, Agent 启动时才能使用与本次会话一致的 provider、模型、
+    # 工作目录和输出策略, 而不会重新按当前全局设置推断一遍.
     (d / "config.json").write_text(
         json.dumps(config, indent=1) + "\n", encoding="utf-8"
     )
+
+    # session.json 是 CLI、Web 和 sessions 列表识别会话的元数据. 记录 cwd、项目路径和
+    # interactive 模式, 后续恢复时才能知道会话属于哪个目录以及应使用哪种交互方式.
     info = {
         "id": sid,
         "cwd": str(cwd),
@@ -761,11 +1081,14 @@ def create(
         "interactive": interactive,
     }
     if worktree and project:
+        # 分支会话还要保存原项目、分支和基线信息, 便于 UI 或后续操作说明当前工作区来源.
         info.update(
             project=str(worktree["project"]),
             worktree={k: str(worktree.get(k) or "") for k in ("branch", "base")},
         )
     (d / "session.json").write_text(json.dumps(info, indent=1) + "\n", encoding="utf-8")
+    # 返回会话目录而不直接启动 Agent, 使调用方可以在首次模型请求前补充 task.md、
+    # 绑定 UI 或执行凭据检查; 完成这些准备后才会产生用户可见的模型输出.
     return d
 
 
