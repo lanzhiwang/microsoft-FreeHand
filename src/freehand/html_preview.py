@@ -1,4 +1,5 @@
 """Read-only web documents on a separate loopback origin, never on the authenticated application origin."""
+
 from __future__ import annotations
 
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -7,15 +8,31 @@ import secrets
 import threading
 from urllib.parse import quote, unquote, urlsplit
 
-
 HTML_FILES = {".html", ".htm"}
-TYPES = {".html": "text/html; charset=utf-8", ".htm": "text/html; charset=utf-8",
-         ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8",
-         ".mjs": "text/javascript; charset=utf-8", ".json": "application/json",
-         ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif",
-         ".webp": "image/webp", ".svg": "image/svg+xml", ".ico": "image/x-icon", ".avif": "image/avif",
-         ".woff": "font/woff", ".woff2": "font/woff2", ".ttf": "font/ttf", ".otf": "font/otf",
-         ".mp4": "video/mp4", ".webm": "video/webm", ".mp3": "audio/mpeg", ".wav": "audio/wav"}
+TYPES = {
+    ".html": "text/html; charset=utf-8",
+    ".htm": "text/html; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".js": "text/javascript; charset=utf-8",
+    ".mjs": "text/javascript; charset=utf-8",
+    ".json": "application/json",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".gif": "image/gif",
+    ".webp": "image/webp",
+    ".svg": "image/svg+xml",
+    ".ico": "image/x-icon",
+    ".avif": "image/avif",
+    ".woff": "font/woff",
+    ".woff2": "font/woff2",
+    ".ttf": "font/ttf",
+    ".otf": "font/otf",
+    ".mp4": "video/mp4",
+    ".webm": "video/webm",
+    ".mp3": "audio/mpeg",
+    ".wav": "audio/wav",
+}
 ASSET_MAX = 30_000_000
 
 
@@ -32,9 +49,15 @@ class HTMLPreviews:
                 handler = type("DocumentHandler", (PreviewHandler,), {"previews": self})
                 self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), handler)
                 self.httpd.daemon_threads = True
-                threading.Thread(target=self.httpd.serve_forever, kwargs={"poll_interval": .1}, daemon=True).start()
+                threading.Thread(
+                    target=self.httpd.serve_forever,
+                    kwargs={"poll_interval": 0.1},
+                    daemon=True,
+                ).start()
             root = path.parent
-            grant = next((key for key, value in self.roots.items() if value == root), None)
+            grant = next(
+                (key for key, value in self.roots.items() if value == root), None
+            )
             if grant is None:
                 grant = secrets.token_urlsafe(24)
                 if len(self.roots) >= 128:
@@ -57,7 +80,13 @@ class PreviewHandler(BaseHTTPRequestHandler):
     def log_message(self, *args: object) -> None:
         pass
 
-    def respond(self, status: int, body: bytes, kind: str = "text/plain; charset=utf-8", grant: str = "") -> None:
+    def respond(
+        self,
+        status: int,
+        body: bytes,
+        kind: str = "text/plain; charset=utf-8",
+        grant: str = "",
+    ) -> None:
         self.send_response(status)
         self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(body)))
@@ -66,11 +95,18 @@ class PreviewHandler(BaseHTTPRequestHandler):
         self.send_header("Referrer-Policy", "no-referrer")
         # The opaque sandbox can read its own static assets, including ES modules, but carries no app authority.
         self.send_header("Access-Control-Allow-Origin", "*")
-        source = f"http://127.0.0.1:{self.server.server_port}/{grant}/" if grant else "'none'"
-        self.send_header("Content-Security-Policy", "sandbox allow-scripts; default-src 'none'; "
-                         f"script-src 'unsafe-inline' {source}; style-src 'unsafe-inline' {source}; "
-                         f"img-src data: blob: {source}; font-src data: {source}; media-src {source}; "
-                         f"connect-src {source}; base-uri 'none'; form-action 'none'; object-src 'none'")
+        source = (
+            f"http://127.0.0.1:{self.server.server_port}/{grant}/"
+            if grant
+            else "'none'"
+        )
+        self.send_header(
+            "Content-Security-Policy",
+            "sandbox allow-scripts; default-src 'none'; "
+            f"script-src 'unsafe-inline' {source}; style-src 'unsafe-inline' {source}; "
+            f"img-src data: blob: {source}; font-src data: {source}; media-src {source}; "
+            f"connect-src {source}; base-uri 'none'; form-action 'none'; object-src 'none'",
+        )
         self.end_headers()
         self.wfile.write(body)
 
@@ -85,12 +121,25 @@ class PreviewHandler(BaseHTTPRequestHandler):
             with self.previews.lock:
                 root = self.previews.roots.get(grant)
             # Hidden folders may hold credentials, not page assets. Recheck symlinks after files change on disk.
-            if (root is None or not relative or any(not p or p.startswith(".") or "\\" in p
-                                                    or any(ord(c) < 32 for c in p) for p in relative)):
+            if (
+                root is None
+                or not relative
+                or any(
+                    not p
+                    or p.startswith(".")
+                    or "\\" in p
+                    or any(ord(c) < 32 for c in p)
+                    for p in relative
+                )
+            ):
                 self.respond(404, b"Preview file not found.")
                 return
             path = root.joinpath(*relative).resolve()
-            if root not in path.parents or path.suffix.lower() not in TYPES or not path.is_file():
+            if (
+                root not in path.parents
+                or path.suffix.lower() not in TYPES
+                or not path.is_file()
+            ):
                 self.respond(404, b"Preview file not found.")
                 return
             with path.open("rb") as stream:

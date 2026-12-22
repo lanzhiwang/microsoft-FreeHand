@@ -1,4 +1,5 @@
 """One malformed metadata file must not prevent other saved sessions from being listed."""
+
 from __future__ import annotations
 
 import json
@@ -9,7 +10,9 @@ from freehand import session
 
 
 @pytest.mark.parametrize("bad", [None, [], "broken", 42])
-def test_invalid_session_record_is_skipped_without_hiding_healthy_sessions(tmp_path, bad):
+def test_invalid_session_record_is_skipped_without_hiding_healthy_sessions(
+    tmp_path, bad
+):
     healthy = session.create(tmp_path, interactive=True)
     session.set_title(healthy, "Healthy")
     (healthy / "messages.json").write_text('[{"time": 1, "text": "hello"}]')
@@ -59,7 +62,9 @@ def test_bare_list_transcript_keeps_title_and_forks(tmp_path):
         [{"role": "user", "content": 123}],
     ],
 )
-def test_malformed_transcript_shape_does_not_crash_listing_or_fork(tmp_path, bad_transcript):
+def test_malformed_transcript_shape_does_not_crash_listing_or_fork(
+    tmp_path, bad_transcript
+):
     saved = session.create(tmp_path, interactive=True)
     (saved / "messages.json").write_text('[{"time": 1, "text": "hello"}]')
     (saved / "transcript.json").write_text(json.dumps(bad_transcript))
@@ -71,8 +76,8 @@ def test_malformed_transcript_shape_does_not_crash_listing_or_fork(tmp_path, bad
 
     branch = session.fork(saved)
     expected_items = (
-        [{"role": "user", "content": 123}]
-        if isinstance(bad_transcript, list)
-        else []
+        [{"role": "user", "content": 123}] if isinstance(bad_transcript, list) else []
     )
-    assert json.loads((branch / "transcript.json").read_text()) == {"items": expected_items}
+    assert json.loads((branch / "transcript.json").read_text()) == {
+        "items": expected_items
+    }

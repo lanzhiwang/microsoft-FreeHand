@@ -1,4 +1,5 @@
 """Unix socket path limits apply to encoded bytes, not Unicode characters."""
+
 from __future__ import annotations
 
 import os

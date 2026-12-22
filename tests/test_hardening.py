@@ -1,4 +1,5 @@
 """Security hardening, proxy fallback, locks, hooks, doctor, gc, catalog sync & persistent MCP."""
+
 from __future__ import annotations
 
 import json
@@ -26,23 +27,35 @@ from freehand.snapshots import Snapshots
 
 # ---- 1. Environment policy and folder trust ------------------------------------------------------------------------ #
 def test_shell_environment_policy_filtering():
-    base = {"PATH": "/usr/bin", "HOME": "/tmp/u", "OPENAI_API_KEY": "sk-1", "MY_TOKEN": "t",
-            "AWS_SECRET_ACCESS_KEY": "s", "NORMAL_VAR": "ok"}
+    base = {
+        "PATH": "/usr/bin",
+        "HOME": "/tmp/u",
+        "OPENAI_API_KEY": "sk-1",
+        "MY_TOKEN": "t",
+        "AWS_SECRET_ACCESS_KEY": "s",
+        "NORMAL_VAR": "ok",
+    }
     # default: inherit all
     assert shellenv.filter_env(base, None) == base
     # ignore_default_excludes=False scrubs *KEY*, *SECRET*, *TOKEN*
-    scrubbed = shellenv.filter_env(base, {"inherit": "all", "ignore_default_excludes": False})
+    scrubbed = shellenv.filter_env(
+        base, {"inherit": "all", "ignore_default_excludes": False}
+    )
     assert "NORMAL_VAR" in scrubbed and "PATH" in scrubbed
     assert not ({"OPENAI_API_KEY", "MY_TOKEN", "AWS_SECRET_ACCESS_KEY"} & set(scrubbed))
     # core + custom exclude + set
-    core = shellenv.filter_env(base, {"inherit": "core", "exclude": ["HOME"], "set": {"CUSTOM": "1"}})
+    core = shellenv.filter_env(
+        base, {"inherit": "core", "exclude": ["HOME"], "set": {"CUSTOM": "1"}}
+    )
     assert core == {"PATH": "/usr/bin", "CUSTOM": "1"}
     # include_only
     only = shellenv.filter_env(base, {"inherit": "all", "include_only": ["NORMAL_*"]})
     assert only == {"NORMAL_VAR": "ok"}
 
 
-def test_undecided_folder_does_not_load_agents_md_or_project_skills(tmp_path, monkeypatch, capsys):
+def test_undecided_folder_does_not_load_agents_md_or_project_skills(
+    tmp_path, monkeypatch, capsys
+):
     work = tmp_path / "untrusted-repo"
     work.mkdir()
     (work / "AGENTS.md").write_text("SECRET_INJECTION_INSTRUCTION\n")
@@ -77,15 +90,24 @@ def test_pre_and_post_bash_hooks_block_and_record(tmp_path):
     post_script.write_text(
         f"import json, sys\nopen({str(log_file)!r}, 'a').write(sys.stdin.read())\n"
     )
-    session.save_setting("hooks", {
-        "pre_bash": [f"{shlex.quote(sys.executable)} {shlex.quote(str(pre_script))}"],
-        "post_bash": [f"{shlex.quote(sys.executable)} {shlex.quote(str(post_script))}"],
-    })
-    srv = FakeResponses([
-        [call("bash", 1, command="echo forbidden")],
-        [call("bash", 2, command="echo allowed")],
-        [say("done")],
-    ])
+    session.save_setting(
+        "hooks",
+        {
+            "pre_bash": [
+                f"{shlex.quote(sys.executable)} {shlex.quote(str(pre_script))}"
+            ],
+            "post_bash": [
+                f"{shlex.quote(sys.executable)} {shlex.quote(str(post_script))}"
+            ],
+        },
+    )
+    srv = FakeResponses(
+        [
+            [call("bash", 1, command="echo forbidden")],
+            [call("bash", 2, command="echo allowed")],
+            [say("done")],
+        ]
+    )
     try:
         h = make_session(tmp_path, srv.url)
         agent = runtime.Agent(h)
@@ -93,23 +115,40 @@ def test_pre_and_post_bash_hooks_block_and_record(tmp_path):
         assert agent.run() == 0
     finally:
         srv.close()
-    outs = [i["output"] for i in transcript(h) if i.get("type") == "function_call_output"]
+    outs = [
+        i["output"] for i in transcript(h) if i.get("type") == "function_call_output"
+    ]
     assert "blocked by hook: blocked by policy" in outs[0]
     assert outs[1].startswith("allowed\n[exit 0")
     records = [json.loads(line) for line in log_file.read_text().splitlines()]
-    assert any(r["event"] == "post_bash" and r["command"] == "echo allowed" for r in records)
+    assert any(
+        r["event"] == "post_bash" and r["command"] == "echo allowed" for r in records
+    )
 
 
-@pytest.mark.skipif(os.name == "nt", reason="background processes behave differently under cmd.exe")
-def test_a_pre_bash_hook_that_starts_a_background_process_returns_at_once(tmp_path, monkeypatch):
+@pytest.mark.skipif(
+    os.name == "nt", reason="background processes behave differently under cmd.exe"
+)
+def test_a_pre_bash_hook_that_starts_a_background_process_returns_at_once(
+    tmp_path, monkeypatch
+):
     pid_file = tmp_path / "hook.pid"
-    monkeypatch.setattr(hooks, "configured",
-                        lambda event: [{"command": f"sleep 30 & echo $! > {shlex.quote(str(pid_file))}",
-                                        "timeout_s": 6.0}])
+    monkeypatch.setattr(
+        hooks,
+        "configured",
+        lambda event: [
+            {
+                "command": f"sleep 30 & echo $! > {shlex.quote(str(pid_file))}",
+                "timeout_s": 6.0,
+            }
+        ],
+    )
     started = time.monotonic()
     try:
-        assert hooks.run_event("pre_bash", {"command": "echo hi"}, blocking=True) is None
-        assert time.monotonic() - started < 3.0          # the hook itself exited at once
+        assert (
+            hooks.run_event("pre_bash", {"command": "echo hi"}, blocking=True) is None
+        )
+        assert time.monotonic() - started < 3.0  # the hook itself exited at once
     finally:
         if pid_file.exists():
             try:
@@ -118,16 +157,29 @@ def test_a_pre_bash_hook_that_starts_a_background_process_returns_at_once(tmp_pa
                 pass
 
 
-@pytest.mark.skipif(os.name == "nt", reason="background processes behave differently under cmd.exe")
-def test_an_observational_hook_that_starts_a_background_process_returns_at_once(tmp_path, monkeypatch):
+@pytest.mark.skipif(
+    os.name == "nt", reason="background processes behave differently under cmd.exe"
+)
+def test_an_observational_hook_that_starts_a_background_process_returns_at_once(
+    tmp_path, monkeypatch
+):
     pid_file = tmp_path / "hook.pid"
-    monkeypatch.setattr(hooks, "configured",
-                        lambda event: [{"command": f"sleep 30 & echo $! > {shlex.quote(str(pid_file))}",
-                                        "timeout_s": 6.0}])
+    monkeypatch.setattr(
+        hooks,
+        "configured",
+        lambda event: [
+            {
+                "command": f"sleep 30 & echo $! > {shlex.quote(str(pid_file))}",
+                "timeout_s": 6.0,
+            }
+        ],
+    )
     started = time.monotonic()
     try:
-        assert hooks.run_event("post_turn", {"command": "echo hi"}, blocking=False) is None
-        assert time.monotonic() - started < 3.0          # no stall for the background process
+        assert (
+            hooks.run_event("post_turn", {"command": "echo hi"}, blocking=False) is None
+        )
+        assert time.monotonic() - started < 3.0  # no stall for the background process
     finally:
         if pid_file.exists():
             try:
@@ -136,24 +188,44 @@ def test_an_observational_hook_that_starts_a_background_process_returns_at_once(
                 pass
 
 
-def test_a_blocking_hook_reason_comes_from_stdout_when_stderr_is_silent(tmp_path, monkeypatch):
+def test_a_blocking_hook_reason_comes_from_stdout_when_stderr_is_silent(
+    tmp_path, monkeypatch
+):
     script = tmp_path / "refuse.py"
     script.write_text("import sys\nprint('refused on stdout')\nsys.exit(1)\n")
-    monkeypatch.setattr(hooks, "configured",
-                        lambda event: [{"command": f"{shlex.quote(sys.executable)} {shlex.quote(str(script))}",
-                                        "timeout_s": 5.0}])
-    assert hooks.run_event("pre_bash", {"command": "echo hi"}, blocking=True) == "refused on stdout"
+    monkeypatch.setattr(
+        hooks,
+        "configured",
+        lambda event: [
+            {
+                "command": f"{shlex.quote(sys.executable)} {shlex.quote(str(script))}",
+                "timeout_s": 5.0,
+            }
+        ],
+    )
+    assert (
+        hooks.run_event("pre_bash", {"command": "echo hi"}, blocking=True)
+        == "refused on stdout"
+    )
 
 
-def test_a_blocking_hook_that_never_reads_stdin_returns_promptly_with_a_large_event(monkeypatch):
-    monkeypatch.setattr(hooks, "configured", lambda event: [{"command": "exit 0", "timeout_s": 5.0}])
+def test_a_blocking_hook_that_never_reads_stdin_returns_promptly_with_a_large_event(
+    monkeypatch,
+):
+    monkeypatch.setattr(
+        hooks, "configured", lambda event: [{"command": "exit 0", "timeout_s": 5.0}]
+    )
     started = time.monotonic()
-    assert hooks.run_event("pre_bash", {"command": "x" * 1_000_000}, blocking=True) is None
-    assert time.monotonic() - started < 3.0              # the 1 MB event never blocks the hook run
+    assert (
+        hooks.run_event("pre_bash", {"command": "x" * 1_000_000}, blocking=True) is None
+    )
+    assert time.monotonic() - started < 3.0  # the 1 MB event never blocks the hook run
 
 
 # ---- 3. Proxy CONNECT & WebSocket fallback to HTTP ----------------------------------------------------------------- #
-def test_wsclient_connect_proxy_and_responses_fallback_on_network_error(tmp_path, monkeypatch):
+def test_wsclient_connect_proxy_and_responses_fallback_on_network_error(
+    tmp_path, monkeypatch
+):
     # Test HTTP CONNECT proxy parsing in wsclient._connect against a tiny local CONNECT responder
     seen_connect: list[bytes] = []
     target = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -177,7 +249,11 @@ def test_wsclient_connect_proxy_and_responses_fallback_on_network_error(tmp_path
     t = threading.Thread(target=run_proxy, daemon=True)
     t.start()
     try:
-        monkeypatch.setattr(wsclient, "_proxy_for", lambda scheme, host: f"http://user:pass@127.0.0.1:{pport}")
+        monkeypatch.setattr(
+            wsclient,
+            "_proxy_for",
+            lambda scheme, host: f"http://user:pass@127.0.0.1:{pport}",
+        )
         s = wsclient._connect("api.example.test", tport, "wss", 5.0)
         try:
             assert s.recv(5) == b"HELLO"
@@ -186,7 +262,10 @@ def test_wsclient_connect_proxy_and_responses_fallback_on_network_error(tmp_path
     finally:
         proxy.close()
         target.close()
-    assert b"CONNECT api.example.test:" in seen_connect[0] and b"Proxy-Authorization: Basic" in seen_connect[0]
+    assert (
+        b"CONNECT api.example.test:" in seen_connect[0]
+        and b"Proxy-Authorization: Basic" in seen_connect[0]
+    )
 
     # Test Responses.send falls back immediately to HTTP when WebSocket connect raises OSError
     srv = FakeResponses([[say("via-http")]])
@@ -194,7 +273,11 @@ def test_wsclient_connect_proxy_and_responses_fallback_on_network_error(tmp_path
         h = make_session(tmp_path, srv.url, mid_turn_steering=True)
         agent = runtime.Agent(h)
         agent.steerable = True
-        monkeypatch.setattr(wsclient, "WebSocket", lambda *a, **kw: (_ for _ in ()).throw(OSError("proxy blocked")))
+        monkeypatch.setattr(
+            wsclient,
+            "WebSocket",
+            lambda *a, **kw: (_ for _ in ()).throw(OSError("proxy blocked")),
+        )
         assert agent.run() == 0
         assert agent._ws_off is True
     finally:
@@ -250,9 +333,11 @@ def test_server_rejects_negative_and_non_numeric_content_length(tmp_path):
     try:
         for bad in ("-10", "abc"):
             with socket.create_connection(("127.0.0.1", port), timeout=5) as s:
-                req = (f"POST /api/trust HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n"
-                       f"Authorization: Bearer {hub.token}\r\nContent-Type: application/json\r\n"
-                       f"Content-Length: {bad}\r\nConnection: close\r\n\r\n")
+                req = (
+                    f"POST /api/trust HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n"
+                    f"Authorization: Bearer {hub.token}\r\nContent-Type: application/json\r\n"
+                    f"Content-Length: {bad}\r\nConnection: close\r\n\r\n"
+                )
                 s.sendall(req.encode("ascii"))
                 resp = s.recv(4096).decode("utf-8", "replace")
             assert resp.startswith("HTTP/1.1 400 "), resp
@@ -265,13 +350,21 @@ def test_tool_bash_validates_timeout_bounds(tmp_path):
     h = make_session(tmp_path, "http://127.0.0.1:1")
     agent = runtime.Agent(h)
     agent.start()
-    assert "between 1 and 86400" in agent.tool_bash({"command": "echo hi", "timeout_s": 0}, 1)
-    assert "between 1 and 86400" in agent.tool_bash({"command": "echo hi", "timeout_s": -5}, 2)
-    assert "between 1 and 86400" in agent.tool_bash({"command": "echo hi", "timeout_s": 999999}, 3)
+    assert "between 1 and 86400" in agent.tool_bash(
+        {"command": "echo hi", "timeout_s": 0}, 1
+    )
+    assert "between 1 and 86400" in agent.tool_bash(
+        {"command": "echo hi", "timeout_s": -5}, 2
+    )
+    assert "between 1 and 86400" in agent.tool_bash(
+        {"command": "echo hi", "timeout_s": 999999}, 3
+    )
 
 
 # ---- 5. Doctor, GC, Catalog sync, Stats, Snapshots, MCP sanitization & persistent daemon --------------------------- #
-def test_doctor_and_gc_run_offline_and_clean_expected_artifacts(tmp_path, isolated_home, capsys, monkeypatch):
+def test_doctor_and_gc_run_offline_and_clean_expected_artifacts(
+    tmp_path, isolated_home, capsys, monkeypatch
+):
     monkeypatch.chdir(tmp_path)
     # Create stale artifacts under isolated_home
     old_trash = isolated_home / "trash" / "old-session"
@@ -300,7 +393,12 @@ def test_doctor_and_gc_run_offline_and_clean_expected_artifacts(tmp_path, isolat
     assert cli.main(["gc", "--days", "30"]) == 0
     gc_out = capsys.readouterr().out
     assert "Freed" in gc_out
-    assert not old_trash.exists() and not orphan_trace.exists() and not rotated_log.exists() and not stale_snap.exists()
+    assert (
+        not old_trash.exists()
+        and not orphan_trace.exists()
+        and not rotated_log.exists()
+        and not stale_snap.exists()
+    )
 
 
 def test_doctor_redacts_proxy_userinfo(tmp_path, isolated_home, capsys, monkeypatch):
@@ -319,8 +417,9 @@ def test_doctor_redacts_proxy_userinfo(tmp_path, isolated_home, capsys, monkeypa
 
 
 @pytest.mark.parametrize("secret", ["pa#ss", "pa?ss", "pa/ss", "p@ss", "pa://ss"])
-def test_doctor_redacts_a_proxy_password_that_is_not_percent_encoded(secret, tmp_path, isolated_home, capsys,
-                                                                     monkeypatch):
+def test_doctor_redacts_a_proxy_password_that_is_not_percent_encoded(
+    secret, tmp_path, isolated_home, capsys, monkeypatch
+):
     # urllib takes everything up to the last "@" of the authority as user information, so these settings work
     monkeypatch.chdir(tmp_path)
     for name in ("HTTP_PROXY", "ALL_PROXY", "NO_PROXY"):
@@ -333,7 +432,9 @@ def test_doctor_redacts_a_proxy_password_that_is_not_percent_encoded(secret, tmp
     assert secret not in out and "user:" not in out
 
 
-def test_doctor_shows_a_malformed_proxy_instead_of_failing(tmp_path, isolated_home, capsys, monkeypatch):
+def test_doctor_shows_a_malformed_proxy_instead_of_failing(
+    tmp_path, isolated_home, capsys, monkeypatch
+):
     monkeypatch.chdir(tmp_path)
     for name in ("HTTP_PROXY", "ALL_PROXY"):
         monkeypatch.delenv(name, raising=False)
@@ -342,7 +443,10 @@ def test_doctor_shows_a_malformed_proxy_instead_of_failing(tmp_path, isolated_ho
 
     assert cli.main(["doctor"]) in (0, 1)
     out = capsys.readouterr().out
-    assert "HTTPS_PROXY=http://***@[::1:8080" in out and "NO_PROXY=localhost,127.0.0.1,.corp.example" in out
+    assert (
+        "HTTPS_PROXY=http://***@[::1:8080" in out
+        and "NO_PROXY=localhost,127.0.0.1,.corp.example" in out
+    )
     assert "password" not in out
 
 
@@ -370,15 +474,23 @@ def test_gc_retention_starts_when_session_moves_to_trash(web, tmp_path, isolated
     assert not dest.exists()
 
 
-def test_gc_keeps_a_recent_snapshot_of_a_missing_workdir_and_the_trace_of_a_trashed_session(tmp_path, isolated_home):
-    unmounted = isolated_home / "snapshots" / "usb-1234"          # a project on a drive that is not plugged in
+def test_gc_keeps_a_recent_snapshot_of_a_missing_workdir_and_the_trace_of_a_trashed_session(
+    tmp_path, isolated_home
+):
+    unmounted = (
+        isolated_home / "snapshots" / "usb-1234"
+    )  # a project on a drive that is not plugged in
     unmounted.mkdir(parents=True)
-    (unmounted / "workdir").write_text(str(tmp_path / "Volumes" / "usb" / "project") + "\n")
+    (unmounted / "workdir").write_text(
+        str(tmp_path / "Volumes" / "usb" / "project") + "\n"
+    )
     folder = session.create(None, interactive=True)
     trace = isolated_home / "trace" / folder.name
     trace.mkdir(parents=True)
     session.trash(folder)
-    clash = isolated_home / "trace" / "20261201-000000-abcdef"    # trashed twice under one name
+    clash = (
+        isolated_home / "trace" / "20261201-000000-abcdef"
+    )  # trashed twice under one name
     clash.mkdir(parents=True)
     (isolated_home / "trash" / "20261201-000000-abcdef-1764547200").mkdir(parents=True)
 
@@ -392,9 +504,11 @@ def test_gc_keeps_a_recent_snapshot_of_a_missing_workdir_and_the_trace_of_a_tras
 
 
 @pytest.mark.parametrize("has_lock_file", [True, False], ids=["ran", "never-ran"])
-def test_trash_keeps_the_session_lock_until_the_folder_has_moved(has_lock_file, isolated_home, monkeypatch):
+def test_trash_keeps_the_session_lock_until_the_folder_has_moved(
+    has_lock_file, isolated_home, monkeypatch
+):
     folder = session.create(None, interactive=True)
-    lock = session.session_lock_path(folder)                  # outside the folder on Windows
+    lock = session.session_lock_path(folder)  # outside the folder on Windows
     lock.parent.mkdir(parents=True, exist_ok=True)
     lock.unlink(missing_ok=True)
     if has_lock_file:
@@ -403,7 +517,7 @@ def test_trash_keeps_the_session_lock_until_the_folder_has_moved(has_lock_file, 
     real_move = shutil.move
 
     def move(src, dst):
-        with open(lock, "a+") as f:                               # what a turn starting in another Freehand does
+        with open(lock, "a+") as f:  # what a turn starting in another Freehand does
             try:
                 osutil.lock(f, blocking=False)
                 held.append(False)
@@ -418,14 +532,16 @@ def test_trash_keeps_the_session_lock_until_the_folder_has_moved(has_lock_file, 
 
 
 @pytest.mark.parametrize("kind", ["title", "messages"])
-def test_an_interrupted_save_leaves_the_previous_session_files(kind, tmp_path, isolated_home, monkeypatch):
+def test_an_interrupted_save_leaves_the_previous_session_files(
+    kind, tmp_path, isolated_home, monkeypatch
+):
     hub = server.Hub(tmp_path)
     c = hub.create(None)
     c.save_messages([{"text": "first"}])
     session.set_title(c.dir, "Before")
     real_write = Path.write_text
 
-    def cut_off(self, data, *args, **kwargs):                     # killed halfway through the write
+    def cut_off(self, data, *args, **kwargs):  # killed halfway through the write
         real_write(self, data[: len(data) // 2], *args, **kwargs)
         raise KeyboardInterrupt
 
@@ -447,7 +563,12 @@ def test_models_catalog_sync_updates_context_window_and_pricing_and_stats(capsys
                 "acme-coder-9": {
                     "name": "Acme Coder 9",
                     "limit": {"context": 512000},
-                    "cost": {"input": 2.0, "output": 8.0, "cache_read": 0.2, "cache_write": 2.5},
+                    "cost": {
+                        "input": 2.0,
+                        "output": 8.0,
+                        "cache_read": 0.2,
+                        "cache_write": 2.5,
+                    },
                 }
             }
         }
@@ -482,10 +603,18 @@ def test_models_catalog_sync_updates_context_window_and_pricing_and_stats(capsys
     assert stats.estimate("gw-gpt-6-astra", 1_000_000, 0, 0, 0) == pytest.approx(10.0)
 
 
-def test_mcp_sanitizes_mime_extension_and_persistent_daemon_keeps_state(tmp_path, capsys):
+def test_mcp_sanitizes_mime_extension_and_persistent_daemon_keeps_state(
+    tmp_path, capsys
+):
     png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
-    text = mcp.result_text({"content": [{"type": "image", "data": png, "mimeType": "image/../../evil;x=1"}]},
-                           save_dir=tmp_path)
+    text = mcp.result_text(
+        {
+            "content": [
+                {"type": "image", "data": png, "mimeType": "image/../../evil;x=1"}
+            ]
+        },
+        save_dir=tmp_path,
+    )
     assert (tmp_path / "image-1.bin").is_file() and "image-1.bin" in text
 
     if not hasattr(socket, "AF_UNIX"):
@@ -508,14 +637,25 @@ def test_mcp_sanitizes_mime_extension_and_persistent_daemon_keeps_state(tmp_path
         "    sys.stdout.write(json.dumps({'jsonrpc': '2.0', 'id': m['id'], 'result': res}) + '\\n')\n"
         "    sys.stdout.flush()\n"
     )
-    assert cli.main(["mcp", "add", "counter", "--persistent", "--", sys.executable, str(script)]) == 0
+    assert (
+        cli.main(
+            ["mcp", "add", "counter", "--persistent", "--", sys.executable, str(script)]
+        )
+        == 0
+    )
     capsys.readouterr()
     spec = session.load_settings()["mcp_servers"]["counter"]
     assert spec.get("persistent") is True
     sock = mcp._socket_path("counter", spec)
     try:
-        assert cli.main(["mcp", "call", "counter", "inc"]) == 0 and capsys.readouterr().out.strip() == "n=1"
-        assert cli.main(["mcp", "call", "counter", "inc"]) == 0 and capsys.readouterr().out.strip() == "n=2"
+        assert (
+            cli.main(["mcp", "call", "counter", "inc"]) == 0
+            and capsys.readouterr().out.strip() == "n=1"
+        )
+        assert (
+            cli.main(["mcp", "call", "counter", "inc"]) == 0
+            and capsys.readouterr().out.strip() == "n=2"
+        )
         assert stat.S_IMODE(sock.stat().st_mode) == 0o600
     finally:
         if sock.exists():
@@ -547,35 +687,75 @@ def test_snapshots_batch_restore_and_md_js_nested_links(tmp_path):
     node = shutil.which("node")
     if node:
         md_path = Path(server.__file__).parent / "web" / "md.js"
-        js = (f"const fs=require('fs'), vm=require('vm'); const ctx={{}}; "
-              f"vm.runInNewContext(fs.readFileSync({str(md_path)!r}, 'utf8'), ctx); "
-              "const h = ctx.markdown('[see https://a.example](https://b.example)'); "
-              "if ((h.match(/<a /g) || []).length !== 1) process.exit(1); console.log('ok');")
-        out = subprocess.run([node, "-"], input=js, capture_output=True, text=True, encoding="utf-8", timeout=10)
+        js = (
+            f"const fs=require('fs'), vm=require('vm'); const ctx={{}}; "
+            f"vm.runInNewContext(fs.readFileSync({str(md_path)!r}, 'utf8'), ctx); "
+            "const h = ctx.markdown('[see https://a.example](https://b.example)'); "
+            "if ((h.match(/<a /g) || []).length !== 1) process.exit(1); console.log('ok');"
+        )
+        out = subprocess.run(
+            [node, "-"],
+            input=js,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=10,
+        )
         assert out.returncode == 0 and out.stdout.strip() == "ok"
 
 
-@pytest.mark.parametrize("source, wanted", [
-    ("1. one\n\n2. two\n\n3. three", "<ol><li>one</li><li>two</li><li>three</li></ol>"),     # one list, not three
-    ("5. five\n6. six", '<ol start="5">'),
-    ("see https://en.wikipedia.org/wiki/Python_(programming_language).",
-     'href="https://en.wikipedia.org/wiki/Python_(programming_language)"'),
-    ("[P](https://en.wikipedia.org/wiki/Python_(programming_language))",
-     'href="https://en.wikipedia.org/wiki/Python_(programming_language)" target="_blank" rel="noopener noreferrer"'),
-    ("(see https://example.com/x)", 'https://</span>example.com/x</a>)'),                   # the ) is not the link's
-    ("- step\n  ```sh\n  ls -la\n  ```\n- next", "<pre><code>ls -la</code></pre></div></li><li>next"),
-    ("| a | b |\n|---|---|\n| `x | y` | z |", "<td><code>x | y</code></td><td>z</td>"),
-    ("line one\nline two", "<p>line one<br>line two</p>"),
-    ("__bold__, _em_ and snake_case_name", "<strong>bold</strong>, <em>em</em> and snake_case_name"),
-    ("<https://a.example/c>", 'href="https://a.example/c"'),
-])
+@pytest.mark.parametrize(
+    "source, wanted",
+    [
+        (
+            "1. one\n\n2. two\n\n3. three",
+            "<ol><li>one</li><li>two</li><li>three</li></ol>",
+        ),  # one list, not three
+        ("5. five\n6. six", '<ol start="5">'),
+        (
+            "see https://en.wikipedia.org/wiki/Python_(programming_language).",
+            'href="https://en.wikipedia.org/wiki/Python_(programming_language)"',
+        ),
+        (
+            "[P](https://en.wikipedia.org/wiki/Python_(programming_language))",
+            'href="https://en.wikipedia.org/wiki/Python_(programming_language)" target="_blank" rel="noopener noreferrer"',
+        ),
+        (
+            "(see https://example.com/x)",
+            "https://</span>example.com/x</a>)",
+        ),  # the ) is not the link's
+        (
+            "- step\n  ```sh\n  ls -la\n  ```\n- next",
+            "<pre><code>ls -la</code></pre></div></li><li>next",
+        ),
+        (
+            "| a | b |\n|---|---|\n| `x | y` | z |",
+            "<td><code>x | y</code></td><td>z</td>",
+        ),
+        ("line one\nline two", "<p>line one<br>line two</p>"),
+        (
+            "__bold__, _em_ and snake_case_name",
+            "<strong>bold</strong>, <em>em</em> and snake_case_name",
+        ),
+        ("<https://a.example/c>", 'href="https://a.example/c"'),
+    ],
+)
 def test_the_pages_markdown_reads_as_the_model_writes_it(source, wanted):
     node = shutil.which("node")
     if not node:
         pytest.skip("no node")
     md_path = Path(server.__file__).parent / "web" / "md.js"
-    js = (f"const fs=require('fs'), vm=require('vm'); const ctx={{}}; "
-          f"vm.runInNewContext(fs.readFileSync({str(md_path)!r}, 'utf8'), ctx); "
-          f"process.stdout.write(ctx.markdown({json.dumps(source)}));")
-    out = subprocess.run([node, "-"], input=js, capture_output=True, text=True, encoding="utf-8", timeout=10)
+    js = (
+        f"const fs=require('fs'), vm=require('vm'); const ctx={{}}; "
+        f"vm.runInNewContext(fs.readFileSync({str(md_path)!r}, 'utf8'), ctx); "
+        f"process.stdout.write(ctx.markdown({json.dumps(source)}));"
+    )
+    out = subprocess.run(
+        [node, "-"],
+        input=js,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=10,
+    )
     assert wanted in out.stdout, out.stdout

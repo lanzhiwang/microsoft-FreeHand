@@ -1,4 +1,5 @@
 """Exercise the Harbor adapter with the real runtime but no Harbor installation or API calls."""
+
 import asyncio
 import json
 import runpy
@@ -19,9 +20,15 @@ def harbor_agent(monkeypatch):
             self.logs_dir = logs_dir
             self.model_name = model_name
 
-    monkeypatch.setitem(sys.modules, "harbor.agents.base", SimpleNamespace(BaseAgent=BaseAgent))
-    monkeypatch.setitem(sys.modules, "harbor.environments.base", SimpleNamespace(BaseEnvironment=object))
-    monkeypatch.setitem(sys.modules, "harbor.models.agent.context", SimpleNamespace(AgentContext=object))
+    monkeypatch.setitem(
+        sys.modules, "harbor.agents.base", SimpleNamespace(BaseAgent=BaseAgent)
+    )
+    monkeypatch.setitem(
+        sys.modules, "harbor.environments.base", SimpleNamespace(BaseEnvironment=object)
+    )
+    monkeypatch.setitem(
+        sys.modules, "harbor.models.agent.context", SimpleNamespace(AgentContext=object)
+    )
     return runpy.run_path(str(PKG / "integrations" / "harbor.py"))["FreehandAgent"]
 
 
@@ -37,8 +44,18 @@ def report(adapter, usage):
 
 def test_model_rates_include_cache_writes(harbor_agent, tmp_path):
     adapter = harbor_agent(tmp_path, "anthropic/claude-opus-5-5")
-    ctx = report(adapter, {"input_tokens": 100_000, "output_tokens": 2_000, "cost_usd": 1,
-                           "input_tokens_details": {"cached_tokens": 80_000, "cache_write_tokens": 15_000}})
+    ctx = report(
+        adapter,
+        {
+            "input_tokens": 100_000,
+            "output_tokens": 2_000,
+            "cost_usd": 1,
+            "input_tokens_details": {
+                "cached_tokens": 80_000,
+                "cache_write_tokens": 15_000,
+            },
+        },
+    )
     assert ctx.cost_usd == pytest.approx(0.151)
 
 
@@ -54,7 +71,9 @@ def test_explicit_prices_override_model_rates(harbor_agent, tmp_path, prices):
 
 
 @pytest.mark.parametrize("cost", [None, 0.0, 0.42])
-def test_unpriced_model_distinguishes_unknown_from_reported_zero(harbor_agent, tmp_path, cost):
+def test_unpriced_model_distinguishes_unknown_from_reported_zero(
+    harbor_agent, tmp_path, cost
+):
     usage = {"input_tokens": 1000}
     if cost is not None:
         usage["cost_usd"] = cost

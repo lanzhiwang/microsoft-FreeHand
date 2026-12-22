@@ -1,4 +1,5 @@
 """Chinese and Japanese text fills its lines: rich wraps at spaces, and a run of CJK text has none."""
+
 from __future__ import annotations
 
 from rich.cells import cell_len
@@ -9,8 +10,10 @@ import rich._wrap
 
 from freehand import style
 
-TEXT = ("刚才我按你的要求执行了 sleep 30; echo done（超时设置为 60 秒），但这个命令还没跑完就被你中断了。"
-        "因此这次它并没有输出 done，我目前也没法告诉你它已经完成。如果需要，我可以重新运行一次。")
+TEXT = (
+    "刚才我按你的要求执行了 sleep 30; echo done（超时设置为 60 秒），但这个命令还没跑完就被你中断了。"
+    "因此这次它并没有输出 done，我目前也没法告诉你它已经完成。如果需要，我可以重新运行一次。"
+)
 
 
 def lines(text, width):
@@ -30,7 +33,9 @@ def test_a_chinese_paragraph_fills_every_line_but_its_last():
 def test_no_line_starts_with_closing_punctuation_or_ends_with_opening():
     for width in range(30, 90):
         for line in lines(TEXT, width):
-            assert not line.startswith(("，", "。", "）", "、")) and not line.endswith("（"), (width, line)
+            assert not line.startswith(("，", "。", "）", "、")) and not line.endswith(
+                "（"
+            ), (width, line)
 
 
 def test_importing_freehand_style_is_what_teaches_rich():

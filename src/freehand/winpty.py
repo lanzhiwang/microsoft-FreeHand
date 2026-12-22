@@ -3,6 +3,7 @@
 ctypes and the standard library only. Windows 10 1809 or later; before that CreatePseudoConsole does not exist and
 ConPty raises OSError, which the integrated terminal reports as it reports any terminal that could not start.
 """
+
 from __future__ import annotations
 
 import ctypes
@@ -26,12 +27,26 @@ class _Coord(ctypes.Structure):
 
 
 class _StartupInfo(ctypes.Structure):
-    _fields_ = [("cb", wintypes.DWORD), ("lpReserved", wintypes.LPWSTR), ("lpDesktop", wintypes.LPWSTR),
-                ("lpTitle", wintypes.LPWSTR), ("dwX", wintypes.DWORD), ("dwY", wintypes.DWORD),
-                ("dwXSize", wintypes.DWORD), ("dwYSize", wintypes.DWORD), ("dwXCountChars", wintypes.DWORD),
-                ("dwYCountChars", wintypes.DWORD), ("dwFillAttribute", wintypes.DWORD), ("dwFlags", wintypes.DWORD),
-                ("wShowWindow", wintypes.WORD), ("cbReserved2", wintypes.WORD), ("lpReserved2", ctypes.c_void_p),
-                ("hStdInput", wintypes.HANDLE), ("hStdOutput", wintypes.HANDLE), ("hStdError", wintypes.HANDLE)]
+    _fields_ = [
+        ("cb", wintypes.DWORD),
+        ("lpReserved", wintypes.LPWSTR),
+        ("lpDesktop", wintypes.LPWSTR),
+        ("lpTitle", wintypes.LPWSTR),
+        ("dwX", wintypes.DWORD),
+        ("dwY", wintypes.DWORD),
+        ("dwXSize", wintypes.DWORD),
+        ("dwYSize", wintypes.DWORD),
+        ("dwXCountChars", wintypes.DWORD),
+        ("dwYCountChars", wintypes.DWORD),
+        ("dwFillAttribute", wintypes.DWORD),
+        ("dwFlags", wintypes.DWORD),
+        ("wShowWindow", wintypes.WORD),
+        ("cbReserved2", wintypes.WORD),
+        ("lpReserved2", ctypes.c_void_p),
+        ("hStdInput", wintypes.HANDLE),
+        ("hStdOutput", wintypes.HANDLE),
+        ("hStdError", wintypes.HANDLE),
+    ]
 
 
 class _StartupInfoEx(ctypes.Structure):
@@ -39,8 +54,12 @@ class _StartupInfoEx(ctypes.Structure):
 
 
 class _ProcessInformation(ctypes.Structure):
-    _fields_ = [("hProcess", wintypes.HANDLE), ("hThread", wintypes.HANDLE), ("dwProcessId", wintypes.DWORD),
-                ("dwThreadId", wintypes.DWORD)]
+    _fields_ = [
+        ("hProcess", wintypes.HANDLE),
+        ("hThread", wintypes.HANDLE),
+        ("dwProcessId", wintypes.DWORD),
+        ("dwThreadId", wintypes.DWORD),
+    ]
 
 
 _k32: Any = None
@@ -51,28 +70,75 @@ def _kernel32() -> Any:
     if _k32 is not None:
         return _k32
     k32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
-    void, handle, dword, size = ctypes.c_void_p, wintypes.HANDLE, wintypes.DWORD, ctypes.c_size_t
+    void, handle, dword, size = (
+        ctypes.c_void_p,
+        wintypes.HANDLE,
+        wintypes.DWORD,
+        ctypes.c_size_t,
+    )
     for name, result, arguments in (
-        ("CreatePipe", wintypes.BOOL, [ctypes.POINTER(handle), ctypes.POINTER(handle), void, dword]),
-        ("SetNamedPipeHandleState", wintypes.BOOL, [handle, ctypes.POINTER(dword), void, void]),
-        ("CreatePseudoConsole", ctypes.c_long, [_Coord, handle, handle, dword, ctypes.POINTER(void)]),
+        (
+            "CreatePipe",
+            wintypes.BOOL,
+            [ctypes.POINTER(handle), ctypes.POINTER(handle), void, dword],
+        ),
+        (
+            "SetNamedPipeHandleState",
+            wintypes.BOOL,
+            [handle, ctypes.POINTER(dword), void, void],
+        ),
+        (
+            "CreatePseudoConsole",
+            ctypes.c_long,
+            [_Coord, handle, handle, dword, ctypes.POINTER(void)],
+        ),
         ("ResizePseudoConsole", ctypes.c_long, [void, _Coord]),
         ("ClosePseudoConsole", None, [void]),
-        ("InitializeProcThreadAttributeList", wintypes.BOOL, [void, dword, dword, ctypes.POINTER(size)]),
-        ("UpdateProcThreadAttribute", wintypes.BOOL, [void, dword, size, void, size, void, void]),
+        (
+            "InitializeProcThreadAttributeList",
+            wintypes.BOOL,
+            [void, dword, dword, ctypes.POINTER(size)],
+        ),
+        (
+            "UpdateProcThreadAttribute",
+            wintypes.BOOL,
+            [void, dword, size, void, size, void, void],
+        ),
         ("DeleteProcThreadAttributeList", None, [void]),
-        ("CreateProcessW", wintypes.BOOL, [wintypes.LPCWSTR, wintypes.LPWSTR, void, void, wintypes.BOOL, dword, void,
-                                           wintypes.LPCWSTR, void, ctypes.POINTER(_ProcessInformation)]),
+        (
+            "CreateProcessW",
+            wintypes.BOOL,
+            [
+                wintypes.LPCWSTR,
+                wintypes.LPWSTR,
+                void,
+                void,
+                wintypes.BOOL,
+                dword,
+                void,
+                wintypes.LPCWSTR,
+                void,
+                ctypes.POINTER(_ProcessInformation),
+            ],
+        ),
         ("ReadFile", wintypes.BOOL, [handle, void, dword, ctypes.POINTER(dword), void]),
-        ("WriteFile", wintypes.BOOL, [handle, void, dword, ctypes.POINTER(dword), void]),
+        (
+            "WriteFile",
+            wintypes.BOOL,
+            [handle, void, dword, ctypes.POINTER(dword), void],
+        ),
         ("WaitForSingleObject", dword, [handle, dword]),
         ("GetExitCodeProcess", wintypes.BOOL, [handle, ctypes.POINTER(dword)]),
         ("TerminateProcess", wintypes.BOOL, [handle, wintypes.UINT]),
         ("CloseHandle", wintypes.BOOL, [handle]),
     ):
         function = getattr(k32, name, None)
-        if function is None:            # CreatePseudoConsole and its siblings: Windows older than 10 1809
-            raise OSError("This version of Windows has no pseudo console; the terminal needs Windows 10 1809 or later.")
+        if (
+            function is None
+        ):  # CreatePseudoConsole and its siblings: Windows older than 10 1809
+            raise OSError(
+                "This version of Windows has no pseudo console; the terminal needs Windows 10 1809 or later."
+            )
         function.restype, function.argtypes = result, arguments
     _k32 = k32
     return k32
@@ -89,9 +155,17 @@ def _size(rows: int, cols: int) -> _Coord:
 
 class ConPty:
     """A program running in a pseudo console. read() gives what it prints (bytes, UTF-8, with terminal escapes) and
-    b"" once it has ended and everything was read; write() types into it. poll(), wait() and pid are as on Popen."""
+    b"" once it has ended and everything was read; write() types into it. poll(), wait() and pid are as on Popen.
+    """
 
-    def __init__(self, argv: list[str], cwd: str, env: dict[str, str], rows: int = 30, cols: int = 100) -> None:
+    def __init__(
+        self,
+        argv: list[str],
+        cwd: str,
+        env: dict[str, str],
+        rows: int = 30,
+        cols: int = 100,
+    ) -> None:
         k32 = _kernel32()
         self._lock = threading.Lock()
         self._console: Any = None
@@ -99,7 +173,9 @@ class ConPty:
         self._disposed = False
         in_read, in_write = wintypes.HANDLE(), wintypes.HANDLE()
         out_read, out_write = wintypes.HANDLE(), wintypes.HANDLE()
-        if not k32.CreatePipe(ctypes.byref(in_read), ctypes.byref(in_write), None, 65536):
+        if not k32.CreatePipe(
+            ctypes.byref(in_read), ctypes.byref(in_write), None, 65536
+        ):
             raise _failed("could not create the terminal's input pipe")
         # Anonymous pipes are byte-mode named pipes on Windows. Do not hold the lifecycle lock waiting
         # for a child to drain stdin: the reader, resize and close all need that lock too.
@@ -113,13 +189,17 @@ class ConPty:
             k32.CloseHandle(in_read), k32.CloseHandle(in_write)
             raise error
         console = ctypes.c_void_p()
-        result = k32.CreatePseudoConsole(_size(rows, cols), in_read, out_write, 0, ctypes.byref(console))
+        result = k32.CreatePseudoConsole(
+            _size(rows, cols), in_read, out_write, 0, ctypes.byref(console)
+        )
         # The console holds its own copies of these two ends; ours would keep the pipes open after it has gone.
         k32.CloseHandle(in_read), k32.CloseHandle(out_write)
         self._in, self._out = in_write, out_read
         if result != 0:
             k32.CloseHandle(in_write), k32.CloseHandle(out_read)
-            raise OSError(f"could not create a pseudo console (HRESULT {result & 0xFFFFFFFF:#010x})")
+            raise OSError(
+                f"could not create a pseudo console (HRESULT {result & 0xFFFFFFFF:#010x})"
+            )
         self._console = console
         try:
             self._process, self.pid = self._start(k32, argv, cwd, env)
@@ -129,17 +209,30 @@ class ConPty:
             raise
         # The output pipe does not end when the program does, only when the console is closed; and the console is
         # closed while read() still drains it, as older builds of Windows 10 wait in ClosePseudoConsole for that.
-        threading.Thread(target=self._watch, daemon=True, name="freehand-conpty").start()
+        threading.Thread(
+            target=self._watch, daemon=True, name="freehand-conpty"
+        ).start()
 
-    def _start(self, k32: Any, argv: list[str], cwd: str, env: dict[str, str]) -> tuple[Any, int]:
+    def _start(
+        self, k32: Any, argv: list[str], cwd: str, env: dict[str, str]
+    ) -> tuple[Any, int]:
         needed = ctypes.c_size_t()
         k32.InitializeProcThreadAttributeList(None, 1, 0, ctypes.byref(needed))
         attributes = ctypes.create_string_buffer(needed.value)
-        if not k32.InitializeProcThreadAttributeList(attributes, 1, 0, ctypes.byref(needed)):
+        if not k32.InitializeProcThreadAttributeList(
+            attributes, 1, 0, ctypes.byref(needed)
+        ):
             raise _failed("could not prepare the terminal's process")
         try:
-            if not k32.UpdateProcThreadAttribute(attributes, 0, _PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE, self._console,
-                                                 ctypes.sizeof(ctypes.c_void_p), None, None):
+            if not k32.UpdateProcThreadAttribute(
+                attributes,
+                0,
+                _PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE,
+                self._console,
+                ctypes.sizeof(ctypes.c_void_p),
+                None,
+                None,
+            ):
                 raise _failed("could not attach the terminal's process to its console")
             startup = _StartupInfoEx()
             startup.StartupInfo.cb = ctypes.sizeof(_StartupInfoEx)
@@ -147,14 +240,28 @@ class ConPty:
             # background server writes to a log file) instead of the console's.
             startup.StartupInfo.dwFlags = _STARTF_USESTDHANDLES
             startup.lpAttributeList = ctypes.cast(attributes, ctypes.c_void_p)
-            block = "".join(f"{key}={value}\0" for key, value in sorted(env.items(), key=lambda kv: kv[0].upper()))
+            block = "".join(
+                f"{key}={value}\0"
+                for key, value in sorted(env.items(), key=lambda kv: kv[0].upper())
+            )
             # As bytes: a buffer of characters would stop at the first of the separators inside the block.
-            environment = ctypes.create_string_buffer((block + "\0").encode("utf-16-le"))
+            environment = ctypes.create_string_buffer(
+                (block + "\0").encode("utf-16-le")
+            )
             command = ctypes.create_unicode_buffer(subprocess.list2cmdline(argv))
             info = _ProcessInformation()
-            if not k32.CreateProcessW(None, command, None, None, False,
-                                      _EXTENDED_STARTUPINFO_PRESENT | _CREATE_UNICODE_ENVIRONMENT,
-                                      environment, cwd, ctypes.byref(startup), ctypes.byref(info)):
+            if not k32.CreateProcessW(
+                None,
+                command,
+                None,
+                None,
+                False,
+                _EXTENDED_STARTUPINFO_PRESENT | _CREATE_UNICODE_ENVIRONMENT,
+                environment,
+                cwd,
+                ctypes.byref(startup),
+                ctypes.byref(info),
+            ):
                 raise _failed(f"could not start {argv[0]}")
             k32.CloseHandle(info.hThread)
             return info.hProcess, int(info.dwProcessId)
@@ -175,16 +282,20 @@ class ConPty:
     def read(self, size: int = 16384) -> bytes:
         buffer = ctypes.create_string_buffer(size)
         count = wintypes.DWORD()
-        if self._disposed or not _kernel32().ReadFile(self._out, buffer, size, ctypes.byref(count), None):
-            return b""                  # the pipe is broken: the console was closed
-        return buffer.raw[:count.value]
+        if self._disposed or not _kernel32().ReadFile(
+            self._out, buffer, size, ctypes.byref(count), None
+        ):
+            return b""  # the pipe is broken: the console was closed
+        return buffer.raw[: count.value]
 
     def write(self, data: bytes) -> int:
         count = wintypes.DWORD()
         with self._lock:
             if self._disposed or self._console is None:
                 raise OSError("the terminal has closed")
-            if not _kernel32().WriteFile(self._in, data, len(data), ctypes.byref(count), None):
+            if not _kernel32().WriteFile(
+                self._in, data, len(data), ctypes.byref(count), None
+            ):
                 raise _failed("could not write to the terminal")
         return int(count.value)
 
@@ -236,4 +347,6 @@ class ConPty:
             if self._exit is None:
                 self._exit = 1
             k32 = _kernel32()
-            k32.CloseHandle(self._in), k32.CloseHandle(self._out), k32.CloseHandle(self._process)
+            k32.CloseHandle(self._in), k32.CloseHandle(self._out), k32.CloseHandle(
+                self._process
+            )

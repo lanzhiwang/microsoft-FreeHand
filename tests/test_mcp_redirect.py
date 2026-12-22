@@ -1,4 +1,5 @@
 """The HTTP transport never follows a redirect: the credentials are for the configured address only."""
+
 from __future__ import annotations
 
 import json
@@ -26,7 +27,9 @@ def test_a_redirect_is_reported_and_its_target_never_receives_the_credentials(st
 
         def _answer(self):
             seen.append({"method": self.command, "headers": dict(self.headers)})
-            body = json.dumps({"jsonrpc": "2.0", "id": 1, "result": {"protocolVersion": "2025-06-18"}}).encode()
+            body = json.dumps(
+                {"jsonrpc": "2.0", "id": 1, "result": {"protocolVersion": "2025-06-18"}}
+            ).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
@@ -44,16 +47,26 @@ def test_a_redirect_is_reported_and_its_target_never_receives_the_credentials(st
         def do_POST(self):
             self.rfile.read(int(self.headers["Content-Length"]))
             self.send_response(status)
-            self.send_header("Location", f"http://127.0.0.1:{target.server_port}/elsewhere")
+            self.send_header(
+                "Location", f"http://127.0.0.1:{target.server_port}/elsewhere"
+            )
             self.send_header("Content-Length", "0")
             self.end_headers()
 
     origin = serve(Origin)
     try:
-        client = mcp.Client("redirect", {"url": f"http://127.0.0.1:{origin.server_port}/mcp",
-                                         "headers": {"Authorization": "Bearer secret", "X-Api-Key": "key"}},
-                            timeout=2)
-        with pytest.raises(mcp.McpError, match=rf"redirected \(HTTP {status}\) to http://127\.0\.0\.1:\d+/elsewhere;"):
+        client = mcp.Client(
+            "redirect",
+            {
+                "url": f"http://127.0.0.1:{origin.server_port}/mcp",
+                "headers": {"Authorization": "Bearer secret", "X-Api-Key": "key"},
+            },
+            timeout=2,
+        )
+        with pytest.raises(
+            mcp.McpError,
+            match=rf"redirected \(HTTP {status}\) to http://127\.0\.0\.1:\d+/elsewhere;",
+        ):
             client.request("initialize")
     finally:
         for server in (origin, target):
@@ -77,7 +90,9 @@ def test_a_relative_location_is_reported_as_given_and_not_offered_as_a_url(statu
 
     origin = serve(Origin)
     try:
-        client = mcp.Client("relative", {"url": f"http://127.0.0.1:{origin.server_port}/mcp"}, timeout=2)
+        client = mcp.Client(
+            "relative", {"url": f"http://127.0.0.1:{origin.server_port}/mcp"}, timeout=2
+        )
         with pytest.raises(mcp.McpError) as caught:
             client.request("initialize")
     finally:

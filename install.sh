@@ -8,7 +8,7 @@
 set -eu
 
 spec="${FREEHAND_INSTALL_SPEC:-git+https://github.com/microsoft/FreeHand}"
-caller_path="$PATH"     # the PATH of the shell that ran this, which is where `freehand` is typed next
+caller_path="$PATH" # the PATH of the shell that ran this, which is where `freehand` is typed next
 
 if ! command -v uv >/dev/null 2>&1; then
     echo "Installing uv (https://docs.astral.sh/uv/), which manages Freehand's Python environment..."
@@ -24,20 +24,21 @@ if ! command -v uv >/dev/null 2>&1; then
     export PATH
 fi
 
-uv tool install --upgrade --python 3.12 "$spec"     # warns, with the fix, if the command directory is not on PATH
+uv tool install --upgrade --python 3.12 "$spec" # warns, with the fix, if the command directory is not on PATH
 
 bin_dir="$(uv tool dir --bin 2>/dev/null || echo "$HOME/.local/bin")"
 echo
 echo "Freehand is installed. Next:"
 case ":$caller_path:" in
-    *":$bin_dir:"*) ;;
-    *)
-        # uv's own installer adds the directory to the shell's startup files, which only new shells read
-        if [ -f "$bin_dir/env" ]; then
-            echo "  . \"$bin_dir/env\"     # or open a new terminal: $bin_dir is not on this shell's PATH yet"
-        else
-            echo "  uv tool update-shell   # then open a new terminal: $bin_dir is not on PATH yet"
-        fi ;;
+*":$bin_dir:"*) ;;
+*)
+    # uv's own installer adds the directory to the shell's startup files, which only new shells read
+    if [ -f "$bin_dir/env" ]; then
+        echo "  . \"$bin_dir/env\"     # or open a new terminal: $bin_dir is not on this shell's PATH yet"
+    else
+        echo "  uv tool update-shell   # then open a new terminal: $bin_dir is not on PATH yet"
+    fi
+    ;;
 esac
 echo "  freehand login      # Continue with ChatGPT (or an API key: freehand login openai | anthropic)"
 echo "  cd your/project && freehand"

@@ -1,4 +1,5 @@
 """Budgets for user-attached images, separate from file previews and model tool output."""
+
 from __future__ import annotations
 
 import sys
@@ -44,7 +45,9 @@ def prepare(data: bytes, limit: int) -> bytes:
     from PIL import Image, ImageOps
 
     try:
-        with Image.open(BytesIO(data), formats=("PNG", "JPEG", "GIF", "WEBP")) as source:
+        with Image.open(
+            BytesIO(data), formats=("PNG", "JPEG", "GIF", "WEBP")
+        ) as source:
             if source.width * source.height > 40_000_000:
                 raise ValueError("too many pixels · limit 40 MP")
             jpeg = mime == "image/jpeg"

@@ -1,4 +1,5 @@
 """New attachments must never replace an existing saved image."""
+
 from __future__ import annotations
 
 from freehand import export

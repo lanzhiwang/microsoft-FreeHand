@@ -1,4 +1,5 @@
 """What the person types: slash-command and @file completion, image paths in a message, and `!command`."""
+
 from __future__ import annotations
 
 import os
@@ -19,22 +20,40 @@ from freehand.runtime import osutil
 from freehand.runtime.agent import truncate_middle
 from freehand.session import GIT
 
-SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", ".mypy_cache", ".pytest_cache", "dist", "build",
-             ".tox", ".next", "target"}
+SKIP_DIRS = {
+    ".git",
+    "node_modules",
+    ".venv",
+    "venv",
+    "__pycache__",
+    ".mypy_cache",
+    ".pytest_cache",
+    "dist",
+    "build",
+    ".tox",
+    ".next",
+    "target",
+}
 MAX_FILES = 20000
 # Written by tools, never by a person: left out of @ suggestions even where nothing ignores them (no .gitignore).
-GENERATED = re.compile(r"(^|/)(__pycache__|\.pytest_cache|\.mypy_cache|\.ruff_cache|node_modules)/"
-                       r"|\.py[co]$|\.DS_Store$")
+GENERATED = re.compile(
+    r"(^|/)(__pycache__|\.pytest_cache|\.mypy_cache|\.ruff_cache|node_modules)/"
+    r"|\.py[co]$|\.DS_Store$"
+)
 # Unquoted, a path runs to the first space a shell would split it at. No-break spaces are not such a space: macOS
 # names screenshots "Screenshot 2026-11-03 at 11.27.37\u202fAM.png", and a terminal escapes the plain spaces of a
 # dragged-in file but not that one.
-IMAGE_RE = re.compile(r"""'([^']+?\.(?:png|jpe?g|gif|webp))'|"([^"]+?\.(?:png|jpe?g|gif|webp))"|"""
-                      r"""((?:[^\s'"\\]|[\u00a0\u202f]|\\.)+\.(?:png|jpe?g|gif|webp))(?=$|[\s,.;:)!?])""", re.I)
+IMAGE_RE = re.compile(
+    r"""'([^']+?\.(?:png|jpe?g|gif|webp))'|"([^"]+?\.(?:png|jpe?g|gif|webp))"|"""
+    r"""((?:[^\s'"\\]|[\u00a0\u202f]|\\.)+\.(?:png|jpe?g|gif|webp))(?=$|[\s,.;:)!?])""",
+    re.I,
+)
 
 
 def existing(raw: str, cwd: Path) -> Path | None:
     """The file *raw* names, relative to *cwd* unless absolute; a typed or copied screenshot name with a plain space
-    before AM/PM also finds the file macOS wrote with a narrow no-break space there, and the other way round."""
+    before AM/PM also finds the file macOS wrote with a narrow no-break space there, and the other way round.
+    """
     path = Path(raw).expanduser()
     path = path if path.is_absolute() else cwd / path
     try:
@@ -44,7 +63,9 @@ def existing(raw: str, cwd: Path) -> Path | None:
             other = Path(re.sub(a + r"(?=[AP]M\.\w+$)", b, str(path)))
             if other != path and other.is_file():
                 return other
-    except OSError:         # Windows raises for a share that cannot be reached (a \\\\server\\share path)
+    except (
+        OSError
+    ):  # Windows raises for a share that cannot be reached (a \\\\server\\share path)
         pass
     return None
 
@@ -59,12 +80,18 @@ def _image_file(raw: str, cwd: Path, *, shell_escaped: bool) -> Path | None:
     if PureWindowsPath(raw).is_absolute():
         if sys.platform == "win32":
             # Typed as in Git Bash, with its spaces escaped; every other backslash is a separator here.
-            return existing(raw.replace("\\ ", " "), cwd) if shell_escaped and "\\ " in raw else None
+            return (
+                existing(raw.replace("\\ ", " "), cwd)
+                if shell_escaped and "\\ " in raw
+                else None
+            )
         # Terminal can paste Windows paths into WSL unchanged; wslpath knows the actual drive and UNC mounts.
         if sys.platform != "linux":
             return None
         try:
-            out = subprocess.run(["wslpath", "-a", "-u", raw], capture_output=True, text=True, timeout=2)
+            out = subprocess.run(
+                ["wslpath", "-a", "-u", raw], capture_output=True, text=True, timeout=2
+            )
         except (OSError, subprocess.SubprocessError):
             return None
         translated = out.stdout.rstrip("\r\n")
@@ -80,7 +107,8 @@ def _image_file(raw: str, cwd: Path, *, shell_escaped: bool) -> Path | None:
 
 class FileIndex:
     """The project's files for @ completion: `git ls-files` (tracked and untracked, not ignored) in a repository,
-    otherwise a walk that skips hidden and dependency directories. Refreshed at most every 15 seconds."""
+    otherwise a walk that skips hidden and dependency directories. Refreshed at most every 15 seconds.
+    """
 
     def __init__(self, root: Path) -> None:
         self.root = root
@@ -92,24 +120,45 @@ class FileIndex:
         if time.time() - self.loaded > 15:
             self.files, self.loaded = self._scan(), time.time()
             # the folders the files are in, as "src/" ("look at @src/" is asked as often as about one file)
-            self.dirs = sorted({f.rsplit("/", i)[0] + "/" for f in self.files
-                                for i in range(1, f.count("/") + 1)})
+            self.dirs = sorted(
+                {
+                    f.rsplit("/", i)[0] + "/"
+                    for f in self.files
+                    for i in range(1, f.count("/") + 1)
+                }
+            )
         return self.files
 
     def _scan(self) -> list[str]:
         try:
             # NUL delimiters preserve names that Git otherwise quotes, including tabs, quotes and backslashes.
-            out = subprocess.run([*GIT, "ls-files", "-z", "-co", "--exclude-standard"],
-                                 cwd=self.root, capture_output=True, text=True, encoding="utf-8", timeout=5)
+            out = subprocess.run(
+                [*GIT, "ls-files", "-z", "-co", "--exclude-standard"],
+                cwd=self.root,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                timeout=5,
+            )
             if out.returncode == 0:
-                return [f for f in out.stdout.split("\0") if f and not GENERATED.search(f)][:MAX_FILES]
+                return [
+                    f for f in out.stdout.split("\0") if f and not GENERATED.search(f)
+                ][:MAX_FILES]
         except (OSError, subprocess.SubprocessError):
             pass
         found: list[str] = []
         for dirpath, dirnames, filenames in os.walk(self.root):
-            dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS and not d.startswith(".")]
-            rel = os.path.relpath(dirpath, self.root).replace(os.sep, "/")      # as git lists them, on Windows too
-            found += [p for p in (f if rel == "." else f"{rel}/{f}" for f in filenames) if not GENERATED.search(p)]
+            dirnames[:] = [
+                d for d in dirnames if d not in SKIP_DIRS and not d.startswith(".")
+            ]
+            rel = os.path.relpath(dirpath, self.root).replace(
+                os.sep, "/"
+            )  # as git lists them, on Windows too
+            found += [
+                p
+                for p in (f if rel == "." else f"{rel}/{f}" for f in filenames)
+                if not GENERATED.search(p)
+            ]
             if len(found) >= MAX_FILES:
                 break
         return found[:MAX_FILES]
@@ -128,16 +177,24 @@ class FileIndex:
             if q in p:
                 return 3
             it = iter(p)
-            return 4 if all(ch in it for ch in q) else None     # the letters in order: a loose fuzzy match
+            return (
+                4 if all(ch in it for ch in q) else None
+            )  # the letters in order: a loose fuzzy match
 
         files = self.list()
-        scored = [(r, len(p), p) for p in files + self.dirs for r in [rank(p.rstrip("/"))] if r is not None]
+        scored = [
+            (r, len(p), p)
+            for p in files + self.dirs
+            for r in [rank(p.rstrip("/"))]
+            if r is not None
+        ]
         return [p for _, _, p in sorted(scored)[:limit]]
 
 
 class ProjectHistory(FileHistory):
     """What was sent, from every folder, in one file (FileHistory's format, each entry's comment line naming the
-    folder it was sent from): ↑ and Ctrl-R go through this folder's messages first, newest first, then the rest."""
+    folder it was sent from): ↑ and Ctrl-R go through this folder's messages first, newest first, then the rest.
+    """
 
     def __init__(self, filename: str, cwd: Path) -> None:
         self.cwd = str(cwd)
@@ -163,14 +220,23 @@ class ProjectHistory(FileHistory):
                     add()
                     lines = []
                     if line.startswith("# "):
-                        where = line[2:].split(" · ", 1)[1].strip() if " · " in line else ""
+                        where = (
+                            line[2:].split(" · ", 1)[1].strip() if " · " in line else ""
+                        )
             add()
-        return list(reversed(here)) + list(reversed(elsewhere))          # newest first: this folder's are newer
+        return list(reversed(here)) + list(
+            reversed(elsewhere)
+        )  # newest first: this folder's are newer
 
     def store_string(self, string: str) -> None:
         import datetime
+
         with open(self.filename, "ab") as f:
-            f.write(f"\n# {datetime.datetime.now()} · {self.cwd}\n".encode("utf-8", errors="replace"))
+            f.write(
+                f"\n# {datetime.datetime.now()} · {self.cwd}\n".encode(
+                    "utf-8", errors="replace"
+                )
+            )
             for line in string.split("\n"):
                 f.write(f"+{line}\n".encode("utf-8", errors="replace"))
 
@@ -180,7 +246,9 @@ class InputCompleter(Completer):
         self.commands = sorted(commands)
         self.files = files
 
-    def get_completions(self, document: Any, complete_event: Any) -> Iterable[Completion]:
+    def get_completions(
+        self, document: Any, complete_event: Any
+    ) -> Iterable[Completion]:
         text = document.text_before_cursor
         if text.startswith("/") and " " not in text:
             for cmd in self.commands:
@@ -193,8 +261,13 @@ class InputCompleter(Completer):
                 yield Completion("@" + path, start_position=-len(word), display=path)
 
 
-def find_images(text: str, cwd: Path, max_bytes: int = attachments.OUTPUT_MAX, *,
-                remaining: int = attachments.IMAGES_MAX) -> tuple[list[tuple[Path, bytes]], list[str]]:
+def find_images(
+    text: str,
+    cwd: Path,
+    max_bytes: int = attachments.OUTPUT_MAX,
+    *,
+    remaining: int = attachments.IMAGES_MAX,
+) -> tuple[list[tuple[Path, bytes]], list[str]]:
     """Return the prepared bytes, so sending never reopens the unoptimized file."""
     images: list[tuple[Path, bytes]] = []
     problems: list[str] = []
@@ -206,10 +279,14 @@ def find_images(text: str, cwd: Path, max_bytes: int = attachments.OUTPUT_MAX, *
             continue
         seen.add(path)
         if len(images) >= remaining:
-            problems.append(f"Only {attachments.IMAGES_MAX} images can be attached per message.")
+            problems.append(
+                f"Only {attachments.IMAGES_MAX} images can be attached per message."
+            )
             break
         try:
-            images.append((path, attachments.prepare(attachments.read(path), max_bytes)))
+            images.append(
+                (path, attachments.prepare(attachments.read(path), max_bytes))
+            )
         except (ValueError, OSError) as exc:
             problems.append(f"{path} was not attached ({exc})")
     return images, problems
@@ -223,40 +300,81 @@ def clipboard_image() -> bytes | None:
             with tempfile.TemporaryDirectory() as tmp:
                 path = os.path.join(tmp, "clip.png")
                 # The path goes in by the environment: no quoting of a profile folder's name inside the script.
-                script = ("Add-Type -AssemblyName System.Windows.Forms, System.Drawing; "
-                          "$image = [System.Windows.Forms.Clipboard]::GetImage(); "
-                          "if ($image) { $image.Save($env:FREEHAND_CLIP_PNG, "
-                          "[System.Drawing.Imaging.ImageFormat]::Png) }")
-                subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-STA", "-Command", script],
-                               capture_output=True, timeout=15, env={**os.environ, "FREEHAND_CLIP_PNG": path},
-                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-                return (Path(path).read_bytes() or None) if os.path.exists(path) else None
+                script = (
+                    "Add-Type -AssemblyName System.Windows.Forms, System.Drawing; "
+                    "$image = [System.Windows.Forms.Clipboard]::GetImage(); "
+                    "if ($image) { $image.Save($env:FREEHAND_CLIP_PNG, "
+                    "[System.Drawing.Imaging.ImageFormat]::Png) }"
+                )
+                subprocess.run(
+                    [
+                        "powershell",
+                        "-NoProfile",
+                        "-NonInteractive",
+                        "-STA",
+                        "-Command",
+                        script,
+                    ],
+                    capture_output=True,
+                    timeout=15,
+                    env={**os.environ, "FREEHAND_CLIP_PNG": path},
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                )
+                return (
+                    (Path(path).read_bytes() or None) if os.path.exists(path) else None
+                )
         if sys.platform == "darwin":
             with tempfile.TemporaryDirectory() as tmp:
                 for cls, name in (("PNGf", "clip.png"), ("TIFF", "clip.tiff")):
                     path = os.path.join(tmp, name)
-                    script = (f'set f to (open for access POSIX file "{path}" with write permission)\n'
-                              f'try\nwrite (the clipboard as «class {cls}») to f\nend try\nclose access f')
-                    subprocess.run(["osascript", "-e", script], capture_output=True, timeout=5)
+                    script = (
+                        f'set f to (open for access POSIX file "{path}" with write permission)\n'
+                        f"try\nwrite (the clipboard as «class {cls}») to f\nend try\nclose access f"
+                    )
+                    subprocess.run(
+                        ["osascript", "-e", script], capture_output=True, timeout=5
+                    )
                     if os.path.getsize(path) if os.path.exists(path) else 0:
                         if cls == "TIFF":
                             png = os.path.join(tmp, "clip.png")
-                            subprocess.run(["sips", "-s", "format", "png", path, "--out", png], capture_output=True,
-                                           timeout=10)
+                            subprocess.run(
+                                ["sips", "-s", "format", "png", path, "--out", png],
+                                capture_output=True,
+                                timeout=10,
+                            )
                             path = png
                         data = Path(path).read_bytes()
                         return data or None
             return None
         if os.environ.get("WAYLAND_DISPLAY") and shutil.which("wl-paste"):
-            types = subprocess.run(["wl-paste", "--list-types"], capture_output=True, text=True, timeout=5).stdout
+            types = subprocess.run(
+                ["wl-paste", "--list-types"], capture_output=True, text=True, timeout=5
+            ).stdout
             if "image/png" in types.split():
-                return subprocess.run(["wl-paste", "--type", "image/png"], capture_output=True, timeout=5).stdout or None
+                return (
+                    subprocess.run(
+                        ["wl-paste", "--type", "image/png"],
+                        capture_output=True,
+                        timeout=5,
+                    ).stdout
+                    or None
+                )
         if shutil.which("xclip"):
-            targets = subprocess.run(["xclip", "-selection", "clipboard", "-t", "TARGETS", "-o"], capture_output=True,
-                                     text=True, timeout=5).stdout
+            targets = subprocess.run(
+                ["xclip", "-selection", "clipboard", "-t", "TARGETS", "-o"],
+                capture_output=True,
+                text=True,
+                timeout=5,
+            ).stdout
             if "image/png" in targets.split():
-                return subprocess.run(["xclip", "-selection", "clipboard", "-t", "image/png", "-o"], capture_output=True,
-                                      timeout=5).stdout or None
+                return (
+                    subprocess.run(
+                        ["xclip", "-selection", "clipboard", "-t", "image/png", "-o"],
+                        capture_output=True,
+                        timeout=5,
+                    ).stdout
+                    or None
+                )
     except (OSError, subprocess.SubprocessError):
         return None
     return None
@@ -273,17 +391,29 @@ def image_path(text: str, cwd: Path) -> Path | None:
     return _image_file(raw, cwd, shell_escaped=not quoted)
 
 
-def run_shell(command: str, cwd: Path, max_chars: int = 40000,
-              started: Any = None, output: list[bytes] | None = None) -> tuple[int, str]:
+def run_shell(
+    command: str,
+    cwd: Path,
+    max_chars: int = 40000,
+    started: Any = None,
+    output: list[bytes] | None = None,
+) -> tuple[int, str]:
     """Run the person's own `!command` in their shell environment. Returns (exit code, output, middle-truncated).
     *started* is given the process, so that it can be stopped (the page's Esc); it runs in a group of its own, so
-    stopping it stops what it started too. *output* gets the output as it comes, for the screen to show it live."""
+    stopping it stops what it started too. *output* gets the output as it comes, for the screen to show it live.
+    """
     bash = osutil.find_bash()
     if bash is None and osutil.WINDOWS:
         return 127, f"bash: {osutil.NO_BASH}"
     env = osutil.bash_env(dict(os.environ))
-    proc = osutil.popen(osutil.bash_argv(bash or "bash", command, env), cwd=cwd, stdout=subprocess.PIPE,
-                        stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=env)
+    proc = osutil.popen(
+        osutil.bash_argv(bash or "bash", command, env),
+        cwd=cwd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        stdin=subprocess.DEVNULL,
+        env=env,
+    )
     if started:
         started(proc)
     chunks = output if output is not None else []
@@ -295,22 +425,31 @@ def run_shell(command: str, cwd: Path, max_chars: int = 40000,
                 break
             chunks.append(chunk)
         proc.wait()
-    except BaseException:                         # Ctrl-C in the terminal: the command goes with it
+    except BaseException:  # Ctrl-C in the terminal: the command goes with it
         stop_shell(proc)
         raise
-    return proc.returncode, truncate_middle(b"".join(chunks).decode("utf-8", "replace"), max_chars, None)
+    return proc.returncode, truncate_middle(
+        b"".join(chunks).decode("utf-8", "replace"), max_chars, None
+    )
 
 
 def shown_so_far(chunks: list[bytes], limit: int = 200_000) -> str:
     """The end of what a running command has written, as text, for its live tail: a line a progress bar redraws
     with carriage returns as it now stands."""
-    text = b"".join(chunks[-200:])[-limit:].decode("utf-8", "replace").replace("\r\n", "\n")
+    text = (
+        b"".join(chunks[-200:])[-limit:]
+        .decode("utf-8", "replace")
+        .replace("\r\n", "\n")
+    )
     return "\n".join(line.rstrip("\r").rsplit("\r", 1)[-1] for line in text.split("\n"))
 
 
 def stop_shell(proc: Any) -> None:
     import signal
-    proc.stopped_by_person = True                 # Windows ends it with exit code 1, which says nothing: see stopped()
+
+    proc.stopped_by_person = (
+        True  # Windows ends it with exit code 1, which says nothing: see stopped()
+    )
     osutil.kill_tree(proc, signal.SIGTERM)
     try:
         proc.wait(2)
@@ -321,4 +460,6 @@ def stop_shell(proc: Any) -> None:
 
 def stopped(proc: Any) -> bool:
     """Whether the person's command ended because it was stopped: a signal on POSIX, stop_shell() on Windows."""
-    return proc.returncode is not None and (proc.returncode < 0 or getattr(proc, "stopped_by_person", False))
+    return proc.returncode is not None and (
+        proc.returncode < 0 or getattr(proc, "stopped_by_person", False)
+    )

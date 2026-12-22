@@ -24,6 +24,7 @@ often they are sent. `sha` is the sha256 of json.dumps(request), the bytes sent 
 
 Nothing here is shown to the model; the record only grows (resumed sessions continue it).
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -32,12 +33,13 @@ import time
 from pathlib import Path
 from typing import Any, Iterator
 
-HOLE = "<items>"                                       # where the item list sits in a stored frame
+HOLE = "<items>"  # where the item list sits in a stored frame
 
 
 def trace_dir(root: Path) -> Path:
     """Where the trace of a run rooted at *root* goes: beside it, never inside. A Freehand session
-    ($FREEHAND_HOME/sessions/<id>) uses $FREEHAND_HOME/trace/<id>; anything else a hidden sibling, .<name>.trace."""
+    ($FREEHAND_HOME/sessions/<id>) uses $FREEHAND_HOME/trace/<id>; anything else a hidden sibling, .<name>.trace.
+    """
     root = Path(root)
     if root.parent.name == "sessions":
         return root.parent.parent / "trace" / root.name
@@ -45,11 +47,15 @@ def trace_dir(root: Path) -> Path:
 
 
 def _json(v: Any) -> str:
-    return json.dumps(v, ensure_ascii=False, separators=(",", ":"))   # key order kept: a rebuilt request is exact
+    return json.dumps(
+        v, ensure_ascii=False, separators=(",", ":")
+    )  # key order kept: a rebuilt request is exact
 
 
 def _sha(text: str | bytes) -> str:
-    return hashlib.sha256(text.encode("utf-8") if isinstance(text, str) else text).hexdigest()
+    return hashlib.sha256(
+        text.encode("utf-8") if isinstance(text, str) else text
+    ).hexdigest()
 
 
 def mark_cache_points(items: list[Any], points: list[int] | None) -> list[Any]:
@@ -69,9 +75,12 @@ class Trace:
     def __init__(self, directory: Path) -> None:
         self.dir = Path(directory)
         self.dir.mkdir(parents=True, exist_ok=True)
-        self.blobs, self.requests = self.dir / "blobs.jsonl", self.dir / "requests.jsonl"
+        self.blobs, self.requests = (
+            self.dir / "blobs.jsonl",
+            self.dir / "requests.jsonl",
+        )
         self.seen: set[str] = set()
-        self.n, self.last = 0, []                       # the last request's number and item hashes
+        self.n, self.last = 0, []  # the last request's number and item hashes
         if self.blobs.exists():
             with open(self.blobs, encoding="utf-8") as f:
                 for line in f:
@@ -79,7 +88,7 @@ class Trace:
                         self.seen.add(line[6:70])
         for rec in _lines(self.requests):
             if rec.get("kind") == "request":
-                self.n, self.last = rec["n"], self.last[:rec["keep"]] + rec["add"]
+                self.n, self.last = rec["n"], self.last[: rec["keep"]] + rec["add"]
 
     def put(self, value: Any) -> str:
         text = _json(value)
@@ -90,39 +99,81 @@ class Trace:
             self.seen.add(h)
         return h
 
-    def request(self, body: dict[str, Any], key: str, turn: int, cache_points: list[int] | None = None) -> int:
+    def request(
+        self,
+        body: dict[str, Any],
+        key: str,
+        turn: int,
+        cache_points: list[int] | None = None,
+    ) -> int:
         """Record a request about to be sent (its items unmarked, *cache_points* beside them); returns its number for
         response()."""
         hs = [self.put(it) for it in body.get(key) or []]
         keep = 0
         while keep < min(len(hs), len(self.last)) and hs[keep] == self.last[keep]:
             keep += 1
-        sent = {**body, key: mark_cache_points(body.get(key) or [], cache_points)} if cache_points else body
+        sent = (
+            {**body, key: mark_cache_points(body.get(key) or [], cache_points)}
+            if cache_points
+            else body
+        )
         raw = json.dumps(sent).encode("utf-8")
         self.n += 1
-        self._write({"n": self.n, "kind": "request", "ts": round(time.time(), 3), "turn": turn,
-                     "frame": self.put({k: HOLE if k == key else v for k, v in body.items()}), "key": key,
-                     "keep": keep, "add": hs[keep:], "items": len(hs), "sha": _sha(raw), "bytes": len(raw),
-                     **({"cache_points": list(cache_points)} if cache_points else {})})
+        self._write(
+            {
+                "n": self.n,
+                "kind": "request",
+                "ts": round(time.time(), 3),
+                "turn": turn,
+                "frame": self.put(
+                    {k: HOLE if k == key else v for k, v in body.items()}
+                ),
+                "key": key,
+                "keep": keep,
+                "add": hs[keep:],
+                "items": len(hs),
+                "sha": _sha(raw),
+                "bytes": len(raw),
+                **({"cache_points": list(cache_points)} if cache_points else {}),
+            }
+        )
         self.last = hs
         return self.n
 
     def response(self, n: int, ok: bool, **fields: Any) -> None:
         if isinstance(fields.get("output"), list):
             fields["output"] = [self.put(it) for it in fields["output"]]
-        self._write({"n": n, "kind": "response", "ts": round(time.time(), 3), "ok": ok, **fields})
+        self._write(
+            {
+                "n": n,
+                "kind": "response",
+                "ts": round(time.time(), 3),
+                "ok": ok,
+                **fields,
+            }
+        )
 
     def note(self, n: int | None, kind: str, **fields: Any) -> None:
         """Something else about request n, e.g. a streamed reasoning summary ("summary", text=...)."""
         self._write({"n": n, "kind": kind, "ts": round(time.time(), 3), **fields})
 
-    def edit(self, turn: int, when: str, old: list[dict[str, Any]], new: list[dict[str, Any]]) -> None:
+    def edit(
+        self, turn: int, when: str, old: list[dict[str, Any]], new: list[dict[str, Any]]
+    ) -> None:
         """A context edit: the items before it (`old`, without this turn's tail) and after it (`new`)."""
         before, after = [self.put(it) for it in old], [self.put(it) for it in new]
         in_before, in_after = set(before), set(after)
-        self._write({"kind": "edit", "ts": round(time.time(), 3), "turn": turn, "when": when,
-                     "removed": [h for h in before if h not in in_after], "added": [h for h in after if h not in in_before],
-                     "after": after})
+        self._write(
+            {
+                "kind": "edit",
+                "ts": round(time.time(), 3),
+                "turn": turn,
+                "when": when,
+                "removed": [h for h in before if h not in in_after],
+                "added": [h for h in after if h not in in_before],
+                "after": after,
+            }
+        )
 
     def _write(self, rec: dict[str, Any]) -> None:
         with open(self.requests, "a", encoding="utf-8") as f:
@@ -139,7 +190,7 @@ def _lines(path: Path) -> Iterator[dict[str, Any]]:
         for line in f:
             try:
                 yield json.loads(line)
-            except ValueError:                        # a line cut by a crash mid-write
+            except ValueError:  # a line cut by a crash mid-write
                 continue
 
 
@@ -152,11 +203,11 @@ class Reader:
         self.requests: dict[int, dict[str, Any]] = {}
         self.responses: dict[int, list[dict[str, Any]]] = {}
         self.edits: list[dict[str, Any]] = []
-        self.notes: list[dict[str, Any]] = []             # e.g. reasoning summaries
+        self.notes: list[dict[str, Any]] = []  # e.g. reasoning summaries
         last: list[str] = []
         for rec in _lines(d / "requests.jsonl"):
             if rec.get("kind") == "request":
-                rec["list"] = last = last[:rec["keep"]] + rec["add"]
+                rec["list"] = last = last[: rec["keep"]] + rec["add"]
                 self.requests[rec["n"]] = rec
             elif rec.get("kind") == "edit":
                 self.edits.append(rec)
@@ -169,7 +220,9 @@ class Reader:
         """Request n exactly as it was sent."""
         rec = self.requests[n]
         frame = dict(self.blobs[rec["frame"]])
-        frame[rec["key"]] = mark_cache_points([self.blobs[h] for h in rec["list"]], rec.get("cache_points"))
+        frame[rec["key"]] = mark_cache_points(
+            [self.blobs[h] for h in rec["list"]], rec.get("cache_points")
+        )
         return frame
 
     def check(self, n: int) -> bool:

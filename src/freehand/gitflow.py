@@ -1,5 +1,7 @@
 """Git actions the person starts from the page's header and composer: the one-click action (commit, push, open a
-pull request), the branch, and a worktree of its own for a new conversation. Nothing here runs for the model."""
+pull request), the branch, and a worktree of its own for a new conversation. Nothing here runs for the model.
+"""
+
 from __future__ import annotations
 
 import json
@@ -13,8 +15,17 @@ from urllib.parse import quote
 
 from freehand import workbench
 from freehand.runtime import auth
-from freehand.workbench import (WorkbenchError, filters, git, git_root, push_target, read_git, require, run,
-                                status_rows)
+from freehand.workbench import (
+    WorkbenchError,
+    filters,
+    git,
+    git_root,
+    push_target,
+    read_git,
+    require,
+    run,
+    status_rows,
+)
 
 _PRS: dict[tuple[str, str], tuple[float, dict[str, Any] | None]] = {}
 _PRS_LOCK = threading.Lock()
@@ -24,8 +35,12 @@ PR_TTL = 60.0
 def web_url(remote: str) -> str | None:
     """The web page of a GitHub (or GitHub-like) remote, for its compare and pull request pages."""
     remote = remote.strip()
-    found = (re.fullmatch(r"[\w.-]+@([\w.-]+):([\w./-]+?)(?:\.git)?/?", remote)
-             or re.fullmatch(r"(?:https|ssh)://(?:[^@/]+@)?([\w.-]+)(?::\d+)?/([\w./-]+?)(?:\.git)?/?", remote))
+    found = re.fullmatch(
+        r"[\w.-]+@([\w.-]+):([\w./-]+?)(?:\.git)?/?", remote
+    ) or re.fullmatch(
+        r"(?:https|ssh)://(?:[^@/]+@)?([\w.-]+)(?::\d+)?/([\w./-]+?)(?:\.git)?/?",
+        remote,
+    )
     return f"https://{found.group(1)}/{found.group(2)}" if found else None
 
 
@@ -39,10 +54,18 @@ def _try(root: Path, *args: str) -> str:
 
 
 def default_branch(root: Path, remote: str) -> str:
-    head = _try(root, "symbolic-ref", "--quiet", "--short", f"refs/remotes/{remote}/HEAD") if remote else ""
+    head = (
+        _try(root, "symbolic-ref", "--quiet", "--short", f"refs/remotes/{remote}/HEAD")
+        if remote
+        else ""
+    )
     if head:
         return head.split("/", 1)[-1]
-    branches = set(_try(root, "for-each-ref", "--format=%(refname:short)", "refs/heads").splitlines())
+    branches = set(
+        _try(
+            root, "for-each-ref", "--format=%(refname:short)", "refs/heads"
+        ).splitlines()
+    )
     return next((b for b in ("main", "master", "trunk") if b in branches), "")
 
 
@@ -58,7 +81,11 @@ def pull_request(root: Path, branch: str) -> dict[str, Any] | None:
             return cached[1]
     found = None
     try:
-        out = run(root, ["gh", "pr", "view", branch, "--json", "number,url,state,title"], timeout=8)
+        out = run(
+            root,
+            ["gh", "pr", "view", branch, "--json", "number,url,state,title"],
+            timeout=8,
+        )
         data = json.loads(out)
         if isinstance(data, dict) and data.get("url"):
             found = {k: data.get(k) for k in ("number", "url", "state", "title")}
@@ -76,7 +103,11 @@ def forget_pull_request(root: Path, branch: str) -> None:
 
 def main_worktree(root: Path) -> Path:
     first = _try(root, "worktree", "list", "--porcelain").split("\n", 1)[0]
-    return Path(first[len("worktree "):]).resolve() if first.startswith("worktree ") else root
+    return (
+        Path(first[len("worktree ") :]).resolve()
+        if first.startswith("worktree ")
+        else root
+    )
 
 
 def summary(cwd: Path, pr: bool = True) -> dict[str, Any]:
@@ -91,40 +122,72 @@ def summary(cwd: Path, pr: bool = True) -> dict[str, Any]:
     upstream = _try(root, "rev-parse", "--abbrev-ref", "@{upstream}")
     ahead = behind = 0
     if upstream:
-        counts = _try(root, "rev-list", "--left-right", "--count", "HEAD...@{upstream}").split()
+        counts = _try(
+            root, "rev-list", "--left-right", "--count", "HEAD...@{upstream}"
+        ).split()
         if len(counts) == 2:
             ahead, behind = int(counts[0]), int(counts[1])
     else:
         ahead = int(_try(root, "rev-list", "--count", "HEAD") or 0) if branch else 0
-    remote = upstream.split("/", 1)[0] if upstream else ("origin" if "origin" in remotes else
-                                                           (remotes[0] if remotes else ""))
+    remote = (
+        upstream.split("/", 1)[0]
+        if upstream
+        else ("origin" if "origin" in remotes else (remotes[0] if remotes else ""))
+    )
     base = default_branch(root, remote)
     main = main_worktree(root)
-    out = {"repo": True, "root": str(root), "branch": branch, "changes": len(files), "upstream": upstream,
-           "changed": files[:20],
-           "ahead": ahead, "behind": behind, "remote": remote, "default": base,
-           "web": web_url(_try(root, "remote", "get-url", remote)) if remote else None,
-           "worktree": main != root, "main": str(main), "gh": bool(shutil.which("gh")),
-           "branches": _try(root, "for-each-ref", "--sort=-committerdate",
-                            "--format=%(refname:short)", "refs/heads").splitlines(),
-           "pr": pull_request(root, branch) if pr and remote and branch and branch != base else None}
+    out = {
+        "repo": True,
+        "root": str(root),
+        "branch": branch,
+        "changes": len(files),
+        "upstream": upstream,
+        "changed": files[:20],
+        "ahead": ahead,
+        "behind": behind,
+        "remote": remote,
+        "default": base,
+        "web": web_url(_try(root, "remote", "get-url", remote)) if remote else None,
+        "worktree": main != root,
+        "main": str(main),
+        "gh": bool(shutil.which("gh")),
+        "branches": _try(
+            root,
+            "for-each-ref",
+            "--sort=-committerdate",
+            "--format=%(refname:short)",
+            "refs/heads",
+        ).splitlines(),
+        "pr": (
+            pull_request(root, branch)
+            if pr and remote and branch and branch != base
+            else None
+        ),
+    }
     target = push_target(root, branch) if upstream else None
-    out["push_to"] = (f"{target[0]}/{target[1][len('refs/heads/'):]}" if target
-                      else f"{remote}/{branch}" if remote and branch and not upstream else "")
+    out["push_to"] = (
+        f"{target[0]}/{target[1][len('refs/heads/'):]}"
+        if target
+        else f"{remote}/{branch}" if remote and branch and not upstream else ""
+    )
     out["quick"] = quick_action(out)
     return out
 
 
 def quick_action(s: dict[str, Any]) -> dict[str, Any]:
     """The header's one button, after the state of the branch: what most people do next with it. The person still
-    confirms what it does (a commit asks for its message, a push or a pull request says where it goes)."""
+    confirms what it does (a commit asks for its message, a push or a pull request says where it goes).
+    """
+
     def hint(label: str, why: str) -> dict[str, Any]:
         return {"label": label, "action": None, "hint": why}
 
     if not s.get("repo"):
         return hint("Commit", "This folder is not a Git repository.")
     if not s["branch"]:
-        return hint("Commit", "Switch to a branch first (the repository is on a detached HEAD).")
+        return hint(
+            "Commit", "Switch to a branch first (the repository is on a detached HEAD)."
+        )
     open_pr = bool(s.get("pr") and str(s["pr"].get("state", "")).upper() == "OPEN")
     on_default = s["branch"] == s.get("default")
     if s["changes"]:
@@ -136,7 +199,10 @@ def quick_action(s: dict[str, Any]) -> dict[str, Any]:
     if not s["remote"]:
         return hint("Commit", "Nothing to commit, and no remote to push to.")
     if s["behind"] and s["ahead"]:
-        return hint("Sync", "The branch and its upstream have diverged: pull or rebase in the terminal.")
+        return hint(
+            "Sync",
+            "The branch and its upstream have diverged: pull or rebase in the terminal.",
+        )
     if s["behind"]:
         return {"label": "Pull", "action": "pull"}
     if s["ahead"]:
@@ -161,18 +227,26 @@ REMOTE_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_./-]{0,199}")
 
 def remote_name(raw: Any, remotes: list[str]) -> str:
     """A remote the repository has configured, by its exact name: never an option, an empty or an unknown name."""
-    require(isinstance(raw, str) and REMOTE_NAME.fullmatch(raw) and ".." not in raw, "Invalid remote name.")
+    require(
+        isinstance(raw, str) and REMOTE_NAME.fullmatch(raw) and ".." not in raw,
+        "Invalid remote name.",
+    )
     require(raw in remotes, "Choose a configured remote.")
     return raw
 
 
 def _valid_branch(root: Path, name: str) -> bool:
-    return bool(name) and not name.startswith("-") and _try(root, "check-ref-format", "--branch", name) == name
+    return (
+        bool(name)
+        and not name.startswith("-")
+        and _try(root, "check-ref-format", "--branch", name) == name
+    )
 
 
 def push_plan(root: Path, upstream: Any = None) -> tuple[str, str, str, bool]:
     """Where a push of the current branch goes: (branch, remote, remote branch, set upstream). Read from the
-    repository's state alone, so it can be shown before the person confirms and checked again right before."""
+    repository's state alone, so it can be shown before the person confirms and checked again right before.
+    """
     branch = _try(root, "branch", "--show-current")
     require(branch, "Switch to a branch before pushing.")
     require(_valid_branch(root, branch), "Invalid branch name.")
@@ -182,10 +256,23 @@ def push_plan(root: Path, upstream: Any = None) -> tuple[str, str, str, bool]:
         return branch, remote_name(upstream, remotes), branch, True
     if _try(root, "rev-parse", "--abbrev-ref", "@{upstream}"):
         target = push_target(root, branch)
-        require(target, "Git's configuration does not name one branch this push would update. Push from a terminal.",
-                409)
-        return branch, remote_name(target[0], remotes), target[1][len("refs/heads/"):], False
-    return branch, remote_name("origin" if "origin" in remotes else remotes[0], remotes), branch, True
+        require(
+            target,
+            "Git's configuration does not name one branch this push would update. Push from a terminal.",
+            409,
+        )
+        return (
+            branch,
+            remote_name(target[0], remotes),
+            target[1][len("refs/heads/") :],
+            False,
+        )
+    return (
+        branch,
+        remote_name("origin" if "origin" in remotes else remotes[0], remotes),
+        branch,
+        True,
+    )
 
 
 def push(root: Path, upstream: Any = None, expect: Any = None) -> str:
@@ -195,34 +282,60 @@ def push(root: Path, upstream: Any = None, expect: Any = None) -> str:
     pushed and the person confirms again."""
     branch, remote, into, track = push_plan(root, upstream)
     if expect is not None:
-        require(isinstance(expect, str) and expect == f"{remote}/{into}",
-                f"The push target changed to {remote}/{into} after you confirmed. Nothing was pushed; "
-                "check the branch and remote, then push again.", 409)
+        require(
+            isinstance(expect, str) and expect == f"{remote}/{into}",
+            f"The push target changed to {remote}/{into} after you confirmed. Nothing was pushed; "
+            "check the branch and remote, then push again.",
+            409,
+        )
     require(_valid_branch(root, into), "Invalid remote branch name.")
     # The repository's config does not choose the program run on the other side of a local or SSH remote (a
     # command-line --receive-pack wins over remote.<name>.receivepack; a -c one would not), nor an ext:: transport.
-    return run(root, [*workbench.GIT, "-c", "protocol.ext.allow=never", "push", "--receive-pack=git-receive-pack",
-                      *(["--set-upstream"] if track else []), "--", remote,
-                      f"refs/heads/{branch}:refs/heads/{into}"], timeout=120)
+    return run(
+        root,
+        [
+            *workbench.GIT,
+            "-c",
+            "protocol.ext.allow=never",
+            "push",
+            "--receive-pack=git-receive-pack",
+            *(["--set-upstream"] if track else []),
+            "--",
+            remote,
+            f"refs/heads/{branch}:refs/heads/{into}",
+        ],
+        timeout=120,
+    )
 
 
-def create_pr(root: Path, title: str = "", body: str = "", expect: Any = None) -> dict[str, Any]:
+def create_pr(
+    root: Path, title: str = "", body: str = "", expect: Any = None
+) -> dict[str, Any]:
     """A pull request of the current branch into the default one: with the GitHub CLI when there is one, else the
     compare page in the browser, where the person writes it."""
     s = summary(root, pr=False)
-    require(s["branch"] and s["branch"] != s["default"],
-            f"Create a branch for this work first: pull requests go into {s['default'] or 'the default branch'}.")
+    require(
+        s["branch"] and s["branch"] != s["default"],
+        f"Create a branch for this work first: pull requests go into {s['default'] or 'the default branch'}.",
+    )
     if not s["upstream"] or s["ahead"]:
         push(root, expect=expect)
     forget_pull_request(root, s["branch"])
     if s["gh"]:
         args = ["gh", "pr", "create", "--head", s["branch"]]
         args += ["--base", s["default"]] if s["default"] else []
-        args += ["--title", title[:300], "--body", body[:20000]] if title.strip() else ["--fill"]
+        args += (
+            ["--title", title[:300], "--body", body[:20000]]
+            if title.strip()
+            else ["--fill"]
+        )
         out = run(root, args, timeout=120)
         url = next((w for w in reversed(out.split()) if w.startswith("https://")), "")
         return {"url": url, "output": out, "created": True}
-    require(s["web"], "Install the GitHub CLI (gh), or add a GitHub remote, to open a pull request from here.")
+    require(
+        s["web"],
+        "Install the GitHub CLI (gh), or add a GitHub remote, to open a pull request from here.",
+    )
     base, head = quote(s["default"] or "main", safe=""), quote(s["branch"], safe="")
     return {"url": f"{s['web']}/compare/{base}...{head}?expand=1", "created": False}
 
@@ -240,38 +353,73 @@ def new_worktree(project: Path, branch: str, base: str = "") -> Path:
     root = git_root(project)
     branch = branch_name(branch)
     git(root, "check-ref-format", "--branch", branch)
-    require(branch not in _try(root, "for-each-ref", "--format=%(refname:short)", "refs/heads").splitlines(),
-            f"A branch named {branch} already exists. Choose another name.", 409)
+    require(
+        branch
+        not in _try(
+            root, "for-each-ref", "--format=%(refname:short)", "refs/heads"
+        ).splitlines(),
+        f"A branch named {branch} already exists. Choose another name.",
+        409,
+    )
     if base:
         require(not base.startswith("-"), "Invalid base branch.")
         git(root, "rev-parse", "--verify", "--quiet", base + "^{commit}")
-    parent = auth.home() / "worktrees" / (re.sub(r"[^A-Za-z0-9_.-]", "-", root.name) or "repository")
+    parent = (
+        auth.home()
+        / "worktrees"
+        / (re.sub(r"[^A-Za-z0-9_.-]", "-", root.name) or "repository")
+    )
     parent.mkdir(parents=True, exist_ok=True)
-    target = parent / (re.sub(r"[^A-Za-z0-9_.-]", "-", branch)[:60] + "-" + format(time.time_ns() % 16**6, "06x"))
-    git(root, "worktree", "add", "-b", branch, str(target), *([base] if base else []), timeout=120)
+    target = parent / (
+        re.sub(r"[^A-Za-z0-9_.-]", "-", branch)[:60]
+        + "-"
+        + format(time.time_ns() % 16**6, "06x")
+    )
+    git(
+        root,
+        "worktree",
+        "add",
+        "-b",
+        branch,
+        str(target),
+        *([base] if base else []),
+        timeout=120,
+    )
     return target.resolve()
 
 
 def merge_back(worktree: Path) -> dict[str, Any]:
     """Merge the branch of a linked worktree into the branch checked out in the repository's main folder. Refused,
-    not half done, when the main folder has changes of its own; a merge that conflicts is aborted."""
+    not half done, when the main folder has changes of its own; a merge that conflicts is aborted.
+    """
     root = git_root(worktree)
     main = main_worktree(root)
     require(main != root, "This conversation is not in a linked worktree.")
     branch = _try(root, "branch", "--show-current")
     require(branch, "The worktree is not on a branch.")
     require(not branch.startswith("-"), "Invalid branch name.")
-    require(not git(root, "status", "--porcelain=v1", "--untracked-files=no").strip(),
-            "Commit the worktree's changes first: only commits are merged.", 409)
+    require(
+        not git(root, "status", "--porcelain=v1", "--untracked-files=no").strip(),
+        "Commit the worktree's changes first: only commits are merged.",
+        409,
+    )
     target = _try(main, "branch", "--show-current")
     require(target, "The main folder is not on a branch.", 409)
-    require(target != branch, "The main folder has this branch checked out already.", 409)
-    require(not git(main, "status", "--porcelain=v1", "--untracked-files=no").strip(),
-            f"The main folder ({main}) has uncommitted changes. Commit or stash them, then merge again.", 409)
+    require(
+        target != branch, "The main folder has this branch checked out already.", 409
+    )
+    require(
+        not git(main, "status", "--porcelain=v1", "--untracked-files=no").strip(),
+        f"The main folder ({main}) has uncommitted changes. Commit or stash them, then merge again.",
+        409,
+    )
     try:
         out = git(main, "merge", "--no-ff", "--no-edit", branch, timeout=120)
     except WorkbenchError as exc:
         _try(main, "merge", "--abort")
-        raise WorkbenchError(f"The merge into {target} conflicts, so it was undone; nothing changed in {main}. "
-                             f"Merge in a terminal to resolve it.\n\n{exc}", 409) from None
+        raise WorkbenchError(
+            f"The merge into {target} conflicts, so it was undone; nothing changed in {main}. "
+            f"Merge in a terminal to resolve it.\n\n{exc}",
+            409,
+        ) from None
     return {"output": out, "into": target, "main": str(main), "branch": branch}

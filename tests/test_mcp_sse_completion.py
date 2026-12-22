@@ -1,4 +1,5 @@
 """A complete MCP reply need not wait for the event stream to close."""
+
 from __future__ import annotations
 
 import json
@@ -23,10 +24,16 @@ def test_http_returns_the_matching_reply_before_a_long_lived_stream_closes(faile
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
             self.end_headers()
-            reply = {"error": {"code": -32603, "message": "tool failed"}} if failed else {"result": {"ok": True}}
-            events = [{"jsonrpc": "2.0", "method": "notifications/progress"},
-                      {"jsonrpc": "2.0", "id": 999, "result": {"wrong": True}},
-                      {"jsonrpc": "2.0", "id": message["id"], **reply}]
+            reply = (
+                {"error": {"code": -32603, "message": "tool failed"}}
+                if failed
+                else {"result": {"ok": True}}
+            )
+            events = [
+                {"jsonrpc": "2.0", "method": "notifications/progress"},
+                {"jsonrpc": "2.0", "id": 999, "result": {"wrong": True}},
+                {"jsonrpc": "2.0", "id": message["id"], **reply},
+            ]
             for event in events:
                 self.wfile.write(f"data: {json.dumps(event)}\n\n".encode())
             self.wfile.flush()
@@ -35,7 +42,11 @@ def test_http_returns_the_matching_reply_before_a_long_lived_stream_closes(faile
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
-        client = mcp.Client("stream", {"url": f"http://127.0.0.1:{server.server_port}/mcp"}, timeout=0.25)
+        client = mcp.Client(
+            "stream",
+            {"url": f"http://127.0.0.1:{server.server_port}/mcp"},
+            timeout=0.25,
+        )
         if failed:
             with pytest.raises(mcp.McpError, match="^tool failed$"):
                 client.request("tools/call")

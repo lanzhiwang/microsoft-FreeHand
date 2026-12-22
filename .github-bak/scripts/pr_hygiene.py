@@ -1,4 +1,5 @@
 """Non-blocking pull request hygiene reminders (runs on trusted default-branch code only)."""
+
 from __future__ import annotations
 
 import json
@@ -104,11 +105,22 @@ def list_paginated(url: str, token: str) -> list[dict]:
     return items
 
 
-def sync_comment(repo: str, pr_number: int, token: str, api_base: str = "https://api.github.com") -> str:
+def sync_comment(
+    repo: str, pr_number: int, token: str, api_base: str = "https://api.github.com"
+) -> str:
     pr = github_api(f"{api_base}/repos/{repo}/pulls/{pr_number}", token)
-    files = [item["filename"] for item in list_paginated(f"{api_base}/repos/{repo}/pulls/{pr_number}/files", token)]
-    notes = evaluate_pr(files, pr.get("body") or "", (pr.get("head") or {}).get("ref") or "")
-    comments = list_paginated(f"{api_base}/repos/{repo}/issues/{pr_number}/comments", token)
+    files = [
+        item["filename"]
+        for item in list_paginated(
+            f"{api_base}/repos/{repo}/pulls/{pr_number}/files", token
+        )
+    ]
+    notes = evaluate_pr(
+        files, pr.get("body") or "", (pr.get("head") or {}).get("ref") or ""
+    )
+    comments = list_paginated(
+        f"{api_base}/repos/{repo}/issues/{pr_number}/comments", token
+    )
     existing = next((c for c in comments if MARKER in (c.get("body") or "")), None)
 
     if not notes and existing is None:
@@ -117,9 +129,19 @@ def sync_comment(repo: str, pr_number: int, token: str, api_base: str = "https:/
     if existing is not None:
         if (existing.get("body") or "").strip() == body.strip():
             return "unchanged"
-        github_api(f"{api_base}/repos/{repo}/issues/comments/{existing['id']}", token, "PATCH", {"body": body})
+        github_api(
+            f"{api_base}/repos/{repo}/issues/comments/{existing['id']}",
+            token,
+            "PATCH",
+            {"body": body},
+        )
         return "updated"
-    github_api(f"{api_base}/repos/{repo}/issues/{pr_number}/comments", token, "POST", {"body": body})
+    github_api(
+        f"{api_base}/repos/{repo}/issues/{pr_number}/comments",
+        token,
+        "POST",
+        {"body": body},
+    )
     return "created"
 
 

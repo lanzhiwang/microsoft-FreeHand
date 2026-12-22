@@ -1,4 +1,5 @@
 """JSON diagnostic values on stdout are not JSON-RPC messages or an EOF marker."""
+
 from __future__ import annotations
 
 import json
@@ -19,5 +20,7 @@ def test_json_diagnostics_do_not_break_a_later_valid_reply(diagnostic):
         "    if 'id' in request:\n"
         "        print(json.dumps({'jsonrpc':'2.0','id':request['id'],'result':{'ok':True}}), flush=True)\n"
     )
-    with mcp.Client("diagnostics", {"command": sys.executable, "args": ["-c", script]}, timeout=1) as client:
+    with mcp.Client(
+        "diagnostics", {"command": sys.executable, "args": ["-c", script]}, timeout=1
+    ) as client:
         assert client.request("tools/list") == {"ok": True}

@@ -4,6 +4,7 @@ The mark is the centre line of the logo's ribbon (logo/script-f-sunset) plotted 
 light, hand-drawn line at any font size. The spectrum runs along the stroke as it does in the logo: from the left tip
 up over the loop, down the stem, round the lower loop and out to the right tip.
 """
+
 from __future__ import annotations
 
 from rich.style import Style
@@ -11,19 +12,9 @@ from rich.text import Text
 
 from freehand import meter
 
-MARK = ["   ⢰⠋⢳",
-        "   ⢸ ⡼",
-        "   ⣼⠞⠁",
-        "⣠⠴⠚⣇⣠⠤⠖⠒⠂",
-        " ⡴⢋⡇",
-        " ⢧⡼"]
+MARK = ["   ⢰⠋⢳", "   ⢸ ⡼", "   ⣼⠞⠁", "⣠⠴⠚⣇⣠⠤⠖⠒⠂", " ⡴⢋⡇", " ⢧⡼"]
 # how far along the stroke each cell is: 0 the left tip, z the right one
-ALONG = ["   eca",
-         "   g 7",
-         "   i55",
-         "123wwxyzz",
-         " tvv",
-         " ro"]
+ALONG = ["   eca", "   g 7", "   i55", "123wwxyzz", " tvv", " ro"]
 WIDTH = max(len(row) for row in MARK)
 NAME = "Freehand"
 SLOGAN = "Give the model a freehand!"
@@ -37,7 +28,14 @@ def mark(p: dict[str, str]) -> list[Text]:
     for cells, along in zip(MARK, ALONG):
         row = Text()
         for ch, at in zip(cells, along):
-            row.append(ch, Style(color=meter.ramp(stops, _SCALE.index(at) / (len(_SCALE) - 1))) if ch != " " else None)
+            row.append(
+                ch,
+                (
+                    Style(color=meter.ramp(stops, _SCALE.index(at) / (len(_SCALE) - 1)))
+                    if ch != " "
+                    else None
+                ),
+            )
         row.append(" " * (WIDTH - len(cells)))
         rows.append(row)
     return rows
@@ -48,7 +46,9 @@ def slogan(p: dict[str, str]) -> Text:
     return Text(SLOGAN, style=Style(color=p["dim"], italic=True))
 
 
-def banner(p: dict[str, str], version: str, lines: list[Text], drawn: bool = True) -> list[Text]:
+def banner(
+    p: dict[str, str], version: str, lines: list[Text], drawn: bool = True
+) -> list[Text]:
     """The welcome, a Text per row: the mark with the name, the slogan and *lines* (what this session is) beside it.
     Without *drawn* (a terminal that cannot show braille) the same text stands alone."""
     head = Text()
@@ -61,5 +61,7 @@ def banner(p: dict[str, str], version: str, lines: list[Text], drawn: bool = Tru
     rows = []
     for i, row in enumerate(drawing):
         text = beside[i] if i < len(beside) else Text()
-        rows.append((Text("  ") + row + Text("   ") + text) if text.plain else Text("  ") + row)
+        rows.append(
+            (Text("  ") + row + Text("   ") + text) if text.plain else Text("  ") + row
+        )
     return rows

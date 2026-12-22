@@ -1,4 +1,5 @@
 """Reply files in registered Git worktrees, without granting access to neighbouring directories."""
+
 from __future__ import annotations
 
 import os
@@ -50,7 +51,9 @@ def add_worktree(client, target, branch="release-demo"):
     git(client.hub.cwd, "worktree", "add", "-b", branch, str(target))
     notes = target / "docs" / "release notes 中文.md"
     notes.parent.mkdir()
-    notes.write_bytes("# Release notes\n\nPrepared in an isolated worktree.\n".encode("utf-8"))  # no \r\n on Windows
+    notes.write_bytes(
+        "# Release notes\n\nPrepared in an isolated worktree.\n".encode("utf-8")
+    )  # no \r\n on Windows
     return notes
 
 
@@ -61,7 +64,11 @@ def endpoint(sid, route, path):
 def test_worktree_file_links_preview_download_and_reload(project, tmp_path, launches):
     client, sid = project
     notes = add_worktree(client, tmp_path / "release worktree 中文")
-    for raw in (str(notes), notes.as_uri(), "../release worktree 中文/docs/" + notes.name):
+    for raw in (
+        str(notes),
+        notes.as_uri(),
+        "../release worktree 中文/docs/" + notes.name,
+    ):
         status, data = client.request(endpoint(sid, "file-preview", raw))
         assert status == 200, data
         assert data["text"] == notes.read_text(encoding="utf-8")
@@ -69,8 +76,12 @@ def test_worktree_file_links_preview_download_and_reload(project, tmp_path, laun
     assert client.request(endpoint(sid, "file-info", notes))[0] == 200
     assert client.raw(endpoint(sid, "download", notes))[1] == notes.read_bytes()
     assert not launches
-    assert client.request(f"/api/sessions/{sid}/file-action",
-                          {"path": str(notes), "action": "open"})[0] == 200
+    assert (
+        client.request(
+            f"/api/sessions/{sid}/file-action", {"path": str(notes), "action": "open"}
+        )[0]
+        == 200
+    )
     assert launches[-1][0] == ["/usr/bin/open", str(notes)]
     client.hub.controllers.pop(sid)
     assert client.request(endpoint(sid, "file-preview", notes))[0] == 200
@@ -81,14 +92,17 @@ def test_worktree_images_use_the_same_boundary(project, tmp_path):
     notes = add_worktree(client, tmp_path / "release")
     image = notes.with_suffix(".png")
     png = base64.b64decode(
-        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=")
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII="
+    )
     image.write_bytes(png)
     headers, body = client.raw(endpoint(sid, "file", image))
     assert body == png and headers["Content-Type"] == "image/png"
     assert client.request(endpoint(sid, "file", notes))[0] == 404
 
 
-def test_unrelated_repositories_parent_paths_and_symlink_escapes_stay_blocked(project, tmp_path, launches):
+def test_unrelated_repositories_parent_paths_and_symlink_escapes_stay_blocked(
+    project, tmp_path, launches
+):
     client, sid = project
     notes = add_worktree(client, tmp_path / "release")
     other = tmp_path / "unrelated"
@@ -102,11 +116,22 @@ def test_unrelated_repositories_parent_paths_and_symlink_escapes_stay_blocked(pr
     prefix = tmp_path / "release-other"
     prefix.mkdir()
     (prefix / "private.md").write_text("Not the release worktree", encoding="utf-8")
-    for path in (secret, alias, notes.parent / "../../private.md", prefix / "private.md"):
+    for path in (
+        secret,
+        alias,
+        notes.parent / "../../private.md",
+        prefix / "private.md",
+    ):
         for route in ("file-preview", "file-info", "download", "file", "pdf"):
             status, data = client.request(endpoint(sid, route, path))
             assert status == 404, data
-        assert client.request(f"/api/sessions/{sid}/file-action", {"path": str(path), "action": "open"})[0] == 404
+        assert (
+            client.request(
+                f"/api/sessions/{sid}/file-action",
+                {"path": str(path), "action": "open"},
+            )[0]
+            == 404
+        )
     assert not launches
 
 
@@ -128,7 +153,9 @@ def test_stale_registration_does_not_authorize_replaced_directory(project, tmp_p
     assert client.request(endpoint(sid, "file-preview", notes))[0] == 404
 
 
-def test_replaced_worktree_symlink_does_not_authorize_another_repository(project, tmp_path):
+def test_replaced_worktree_symlink_does_not_authorize_another_repository(
+    project, tmp_path
+):
     client, sid = project
     notes = add_worktree(client, tmp_path / "release")
     target = tmp_path / "unrelated"
@@ -192,10 +219,15 @@ def test_worktree_session_can_preview_another_worktree(project, tmp_path):
     client.hub.controller(sid).agent.cfg["workdir"] = str(second.parent)
     assert client.request(endpoint(sid, "file-preview", notes))[0] == 200
     # Starting in a subdirectory does not grant the rest of that same working tree.
-    assert client.request(endpoint(sid, "file-preview", second.parents[1] / "a.txt"))[0] == 404
+    assert (
+        client.request(endpoint(sid, "file-preview", second.parents[1] / "a.txt"))[0]
+        == 404
+    )
 
 
-def test_git_failure_keeps_local_previews_and_refuses_external_files(project, tmp_path, monkeypatch):
+def test_git_failure_keeps_local_previews_and_refuses_external_files(
+    project, tmp_path, monkeypatch
+):
     client, sid = project
     notes = add_worktree(client, tmp_path / "release")
 
@@ -208,7 +240,9 @@ def test_git_failure_keeps_local_previews_and_refuses_external_files(project, tm
 
 
 @pytest.mark.parametrize("desktop", [False, True])
-def test_worktree_markdown_preview_and_context_actions(project, tmp_path, chrome_page, launches, desktop):
+def test_worktree_markdown_preview_and_context_actions(
+    project, tmp_path, chrome_page, launches, desktop
+):
     client, sid = project
     notes = add_worktree(client, tmp_path / "release")
     notes.write_text(
@@ -220,26 +254,42 @@ def test_worktree_markdown_preview_and_context_actions(project, tmp_path, chrome
         "## Next steps\n\n"
         "- Review this document beside the conversation.\n"
         "- Right-click the link to open it in an app or show it in its folder.\n\n"
-        "> Demo content only — no personal sessions or project data.\n", encoding="utf-8")
+        "> Demo content only — no personal sessions or project data.\n",
+        encoding="utf-8",
+    )
     c = client.hub.controller(sid)
     session.set_title(c.dir, "Review worktree documents")
     c.agent.journal("user", text="Show me the report prepared in the release worktree.")
-    c.agent.journal("assistant", text=f"The report is ready for review.\n\n[Release notes](<{notes}>)")
+    c.agent.journal(
+        "assistant",
+        text=f"The report is ready for review.\n\n[Release notes](<{notes}>)",
+    )
     c.mine()
     page = chrome_page
     if desktop:
-        page.call("Page.addScriptToEvaluateOnNewDocument", {"source": """
+        page.call(
+            "Page.addScriptToEvaluateOnNewDocument",
+            {"source": """
             window.freehandDesktop = {platform: 'darwin', lastFolder: async () => null,
                 rememberFolder: () => {}, onCommand: () => {}, attention: () => {}};
-        """})
-    page.call("Emulation.setDeviceMetricsOverride", {
-        "width": 1440, "height": 960, "deviceScaleFactor": 2, "mobile": False,
-    })
+        """},
+        )
+    page.call(
+        "Emulation.setDeviceMetricsOverride",
+        {
+            "width": 1440,
+            "height": 960,
+            "deviceScaleFactor": 2,
+            "mobile": False,
+        },
+    )
     page.navigate(server.address(client.httpd, client.hub))
     page.eval(f"openSession({json.dumps(sid)})")
     page.wait_for("Boolean(log.querySelector('.file-open'))")
     click(page, ".file-open")
-    page.wait_for("document.querySelector('.preview-markdown h1')?.textContent === 'Release notes'")
+    page.wait_for(
+        "document.querySelector('.preview-markdown h1')?.textContent === 'Release notes'"
+    )
     assert not page.eval("Boolean(document.querySelector('.preview-unavailable'))")
     assert not launches
     variant = "desktop" if desktop else "web"
@@ -250,11 +300,24 @@ def test_worktree_markdown_preview_and_context_actions(project, tmp_path, chrome
         return [box.x + box.width / 2, box.y + box.height / 2];
     })()""")
     for kind in ("mousePressed", "mouseReleased"):
-        page.call("Input.dispatchMouseEvent", {"type": kind, "x": x, "y": y, "button": "right", "clickCount": 1})
+        page.call(
+            "Input.dispatchMouseEvent",
+            {"type": kind, "x": x, "y": y, "button": "right", "clickCount": 1},
+        )
     page.wait_for("Boolean(document.querySelector('.pop'))")
-    menu = page.eval("[...document.querySelectorAll('.pop button')].map(b => b.textContent)")
-    assert all(label in menu for label in ["Preview in sidebar", "Open with default app", "Show in Finder",
-                                           "Download", "Copy path"])
+    menu = page.eval(
+        "[...document.querySelectorAll('.pop button')].map(b => b.textContent)"
+    )
+    assert all(
+        label in menu
+        for label in [
+            "Preview in sidebar",
+            "Open with default app",
+            "Show in Finder",
+            "Download",
+            "Copy path",
+        ]
+    )
     assert not launches
     review_screenshots(page, f"worktree-context-menu-{variant}")
     click(page, f".pop button:nth-of-type({menu.index('Show in Finder') + 1})")
@@ -271,10 +334,16 @@ def test_worktree_markdown_preview_and_context_actions(project, tmp_path, chrome
 
 
 @pytest.mark.parametrize("mode", ["truncated", "prunable", "bare"])
-def test_incomplete_or_inactive_worktree_listings_do_not_grant_access(project, tmp_path, monkeypatch, mode):
+def test_incomplete_or_inactive_worktree_listings_do_not_grant_access(
+    project, tmp_path, monkeypatch, mode
+):
     client, sid = project
-    quote_mark = "'" if os.name == "nt" else '"'               # Windows has no file names with a double quote
-    notes = add_worktree(client, tmp_path / f'release {quote_mark}quoted{quote_mark} 中文')
+    quote_mark = (
+        "'" if os.name == "nt" else '"'
+    )  # Windows has no file names with a double quote
+    notes = add_worktree(
+        client, tmp_path / f"release {quote_mark}quoted{quote_mark} 中文"
+    )
     assert client.request(endpoint(sid, "file-preview", notes))[0] == 200
     real_git = workbench.git
 
@@ -294,4 +363,7 @@ def test_worktree_session_can_preview_the_main_worktree(project, tmp_path):
     client, sid = project
     notes = add_worktree(client, tmp_path / "release")
     client.hub.controller(sid).agent.cfg["workdir"] = str(notes.parents[1])
-    assert client.request(endpoint(sid, "file-preview", client.hub.cwd / "a.txt"))[0] == 200
+    assert (
+        client.request(endpoint(sid, "file-preview", client.hub.cwd / "a.txt"))[0]
+        == 200
+    )

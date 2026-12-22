@@ -1,4 +1,5 @@
 """Freeze local transcript images once and expand their session-relative references only for requests."""
+
 from __future__ import annotations
 
 import base64
@@ -41,10 +42,12 @@ def _complete_png(data: bytes) -> bool:
     pos = 8
     has_pixels = False
     while pos + 12 <= len(data):
-        size = int.from_bytes(data[pos:pos + 4], "big")
-        kind = data[pos + 4:pos + 8]
+        size = int.from_bytes(data[pos : pos + 4], "big")
+        kind = data[pos + 4 : pos + 8]
         end = pos + 8 + size
-        if end + 4 > len(data) or binascii.crc32(view[pos + 4:end]) != int.from_bytes(data[end:end + 4], "big"):
+        if end + 4 > len(data) or binascii.crc32(view[pos + 4 : end]) != int.from_bytes(
+            data[end : end + 4], "big"
+        ):
             return False
         if kind == b"IDAT" and size:
             has_pixels = True
@@ -98,7 +101,9 @@ def _local_path(raw: str) -> str:
     return raw
 
 
-def local_data(raw: str, workdir: Path, home: Path | None = None, limit: int = MAX_BYTES) -> bytes:
+def local_data(
+    raw: str, workdir: Path, home: Path | None = None, limit: int = MAX_BYTES
+) -> bytes:
     raw = _local_path(raw)
     path = (workdir / Path(raw).expanduser()).resolve()
     roots = [workdir, Path(tempfile.gettempdir())]
@@ -107,7 +112,9 @@ def local_data(raw: str, workdir: Path, home: Path | None = None, limit: int = M
     if home and not osutil.is_link(home / "images"):
         roots.append(home / "images")
     if not any(root.resolve() in path.parents for root in roots):
-        raise ValueError("image is outside the working, attachment and temporary directories.")
+        raise ValueError(
+            "image is outside the working, attachment and temporary directories."
+        )
     return _read(path, limit)
 
 
@@ -148,22 +155,38 @@ def _url(block: dict[str, Any]) -> str | None:
     return None
 
 
-def _replace(items: list[dict[str, Any]], provider: str, convert: Callable[[str], str | None]) -> list[dict[str, Any]]:
+def _replace(
+    items: list[dict[str, Any]], provider: str, convert: Callable[[str], str | None]
+) -> list[dict[str, Any]]:
     def part(block: Any) -> Any:
         if not isinstance(block, dict):
             return block
-        if block.get("type") == "tool_result" and isinstance(block.get("content"), list):
+        if block.get("type") == "tool_result" and isinstance(
+            block.get("content"), list
+        ):
             return message(block)
         url = _url(block)
         if not isinstance(url, str) or not url:
             return block
-        cache = {"cache_control": block["cache_control"]} if "cache_control" in block else {}
+        cache = (
+            {"cache_control": block["cache_control"]}
+            if "cache_control" in block
+            else {}
+        )
         try:
             value = convert(url)
         except (OSError, ValueError, RuntimeError) as exc:
             kind = "input_text" if provider == "openai-responses" else "text"
-            reason = (exc.strerror or "could not read image") if isinstance(exc, OSError) else str(exc)
-            return {"type": kind, "text": "[harness] image not sent: " + reason, **cache}
+            reason = (
+                (exc.strerror or "could not read image")
+                if isinstance(exc, OSError)
+                else str(exc)
+            )
+            return {
+                "type": kind,
+                "text": "[harness] image not sent: " + reason,
+                **cache,
+            }
         if value is None:
             return block
         detail = block.get("detail")
@@ -185,18 +208,32 @@ def _replace(items: list[dict[str, Any]], provider: str, convert: Callable[[str]
     def message(item: dict[str, Any]) -> dict[str, Any]:
         old = item["content"]
         new = [part(b) for b in old]
-        return item if all(a is b for a, b in zip(old, new)) else {**item, "content": new}
+        return (
+            item if all(a is b for a, b in zip(old, new)) else {**item, "content": new}
+        )
 
     # Never interpret a path in free text, an assistant response, or a tool's arguments as an attachment.
-    result = [message(m) if isinstance(m, dict) and m.get("role") == "user" and isinstance(m.get("content"), list)
-              else m for m in items]
+    result = [
+        (
+            message(m)
+            if isinstance(m, dict)
+            and m.get("role") == "user"
+            and isinstance(m.get("content"), list)
+            else m
+        )
+        for m in items
+    ]
     return items if all(a is b for a, b in zip(items, result)) else result
 
 
 def capture(agent: Any) -> list[dict[str, Any]]:
     def freeze(url: str) -> str | None:
         drive = osutil.WINDOWS and re.match(r"^[A-Za-z]:[/\\]", url)
-        if not drive and url[:5].lower() != "file:" and re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*:", url):
+        if (
+            not drive
+            and url[:5].lower() != "file:"
+            and re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*:", url)
+        ):
             return None
         workdir = Path(agent.cfg.get("workdir") or "/app")
         cap = agent.cfg.get("image_max_bytes")
@@ -214,15 +251,20 @@ def outgoing(agent: Any, provider: str) -> list[dict[str, Any]]:
             return None
         if url in encoded:
             return encoded[url]
-        digest = url[len(PREFIX):]
+        digest = url[len(PREFIX) :]
         folder = agent.h / DIRECTORY
-        if (not re.fullmatch("[0-9a-f]{64}", digest) or osutil.is_link(folder)
-                or osutil.is_link(folder / digest)):
+        if (
+            not re.fullmatch("[0-9a-f]{64}", digest)
+            or osutil.is_link(folder)
+            or osutil.is_link(folder / digest)
+        ):
             raise ValueError("invalid image snapshot.")
         data = _read(folder / digest, MAX_BYTES)
         if hashlib.sha256(data).hexdigest() != digest:
             raise ValueError("image snapshot has changed.")
-        encoded[url] = f"data:{image_mime(data)};base64,{base64.b64encode(data).decode('ascii')}"
+        encoded[url] = (
+            f"data:{image_mime(data)};base64,{base64.b64encode(data).decode('ascii')}"
+        )
         return encoded[url]
 
     return _replace(agent.items, provider, expand)

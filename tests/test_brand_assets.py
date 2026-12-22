@@ -1,4 +1,5 @@
 """Keep the shipped icon, theme lockups and generated desktop artwork in sync, without image dependencies."""
+
 from __future__ import annotations
 
 import hashlib
@@ -12,8 +13,17 @@ from freehand import server
 
 ROOT = Path(__file__).resolve().parents[1]
 NS = "{http://www.w3.org/2000/svg}"
-PALETTE = ("#FFC42E", "#FF8A2A", "#22C3F3", "#3A78FF", "#FF8A2A",
-           "#FF4A4A", "#FF4D8D", "#7A4DFF", "#3A78FF")
+PALETTE = (
+    "#FFC42E",
+    "#FF8A2A",
+    "#22C3F3",
+    "#3A78FF",
+    "#FF8A2A",
+    "#FF4A4A",
+    "#FF4D8D",
+    "#7A4DFF",
+    "#3A78FF",
+)
 
 
 def svg(name):
@@ -21,7 +31,9 @@ def svg(name):
 
 
 def colors(root):
-    return tuple(g.find(NS + "stop").get("stop-color") for g in root.iter(NS + "radialGradient"))
+    return tuple(
+        g.find(NS + "stop").get("stop-color") for g in root.iter(NS + "radialGradient")
+    )
 
 
 def test_signature_and_original_spectrum_match_in_both_themes_and_readme():
@@ -55,7 +67,9 @@ def test_desktop_rasters_are_current_and_have_the_expected_canvas():
     assert manifest["size"] == 1024 and manifest["mac_tile"] == 824
     for name, digest in manifest["sha256"].items():
         data = (ROOT / name).read_bytes()
-        assert hashlib.sha256(data).hexdigest() == digest, f"Regenerate desktop icons: {name} has changed"
+        assert (
+            hashlib.sha256(data).hexdigest() == digest
+        ), f"Regenerate desktop icons: {name} has changed"
         if name in outputs:
             assert data[:8] == b"\x89PNG\r\n\x1a\n"
             assert data[12:16] == b"IHDR"
@@ -78,10 +92,14 @@ def test_web_serves_the_same_brand_assets_that_ship_on_disk():
 
 def test_readme_references_both_updated_headers_with_a_shared_cache_version():
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    urls = re.findall(r'(?:srcset|src)="(docs/assets/readme-header-(?:light|dark)\.svg\?v=[^"]+)"', readme)
+    urls = re.findall(
+        r'(?:srcset|src)="(docs/assets/readme-header-(?:light|dark)\.svg\?v=[^"]+)"',
+        readme,
+    )
     assert len(urls) == 2
     assert {url.split("?")[0] for url in urls} == {
-        "docs/assets/readme-header-light.svg", "docs/assets/readme-header-dark.svg",
+        "docs/assets/readme-header-light.svg",
+        "docs/assets/readme-header-dark.svg",
     }
     assert len({url.split("?v=")[1] for url in urls}) == 1
     assert all((ROOT / url.split("?")[0]).is_file() for url in urls)
@@ -90,5 +108,9 @@ def test_readme_references_both_updated_headers_with_a_shared_cache_version():
 def test_readme_shows_the_benchmark_chart_after_the_title():
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     chart = "docs/assets/readme-header-benchmarks.png"
-    assert readme.index("\n# Freehand\n") < readme.index(chart) < readme.index("\n## The idea\n")
+    assert (
+        readme.index("\n# Freehand\n")
+        < readme.index(chart)
+        < readme.index("\n## The idea\n")
+    )
     assert (ROOT / chart).is_file()

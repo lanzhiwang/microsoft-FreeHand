@@ -4,6 +4,7 @@ The journal records everything that happened, including what the model later cut
 images are stored in the session's images/ directory in the order they were sent; each user entry says how many it
 carried.
 """
+
 from __future__ import annotations
 
 import base64
@@ -42,7 +43,8 @@ def journal(d: Path) -> Iterator[dict[str, Any]]:
 def _args(raw: str, known: dict[str, Any] | None = None) -> dict[str, Any]:
     """A tool call's arguments from the journal. Before 0.1 the journal kept only the first 3000 characters of their
     JSON (with non-ASCII escaped, so a few hundred characters of Chinese); such a call is found whole in transcript.json
-    when it is still there (`known`), otherwise its first string value is read as far as it goes ("_partial")."""
+    when it is still there (`known`), otherwise its first string value is read as far as it goes ("_partial").
+    """
     try:
         args = json.loads(raw or "{}")
         return args if isinstance(args, dict) else {}
@@ -52,10 +54,13 @@ def _args(raw: str, known: dict[str, Any] | None = None) -> dict[str, Any]:
         return known[raw]
     m = re.match(r'\{"(\w+)": "', raw)
     if m:
-        body = raw[m.end():]
-        for cut in range(0, 8):                       # back off past a half-written escape at the cut
+        body = raw[m.end() :]
+        for cut in range(0, 8):  # back off past a half-written escape at the cut
             try:
-                return {m.group(1): json.loads('"' + body[:len(body) - cut] + '"'), "_partial": True}
+                return {
+                    m.group(1): json.loads('"' + body[: len(body) - cut] + '"'),
+                    "_partial": True,
+                }
             except ValueError:
                 continue
     return {"_truncated": raw}
@@ -69,7 +74,7 @@ def user_text(text: str) -> str:
     return text.strip()
 
 
-OLD_TEXT_CUT = 4000                                    # before 0.1 the journal kept this many characters of a reply
+OLD_TEXT_CUT = 4000  # before 0.1 the journal kept this many characters of a reply
 
 
 def _known_calls(d: Path) -> dict[str, Any]:
@@ -80,8 +85,14 @@ def _known_calls(d: Path) -> dict[str, Any]:
         return {}
     out: dict[str, Any] = {}
     for it in (data.get("items") if isinstance(data, dict) else data) or []:
-        if isinstance(it, dict) and it.get("role") == "assistant" and isinstance(it.get("content"), list):
-            text = "".join(str(c.get("text") or "") for c in it["content"] if isinstance(c, dict))
+        if (
+            isinstance(it, dict)
+            and it.get("role") == "assistant"
+            and isinstance(it.get("content"), list)
+        ):
+            text = "".join(
+                str(c.get("text") or "") for c in it["content"] if isinstance(c, dict)
+            )
             if len(text) > OLD_TEXT_CUT:
                 out["text:" + text[:OLD_TEXT_CUT]] = text
         if isinstance(it, dict) and isinstance(it.get("arguments"), str):
@@ -96,7 +107,8 @@ def _known_calls(d: Path) -> dict[str, Any]:
 
 _KIND_FIRST = re.compile(rb'\A\s*\{\s*"kind"\s*:\s*"([^"\\]*)"')
 _KIND_JOURNAL = re.compile(
-    rb'\A\s*\{\s*"ts"\s*:\s*[^,}\s]+\s*,\s*(?:"turn"\s*:\s*[^,}\s]+\s*,\s*)?"kind"\s*:\s*"([^"\\]*)"')
+    rb'\A\s*\{\s*"ts"\s*:\s*[^,}\s]+\s*,\s*(?:"turn"\s*:\s*[^,}\s]+\s*,\s*)?"kind"\s*:\s*"([^"\\]*)"'
+)
 
 
 def asked_count(d: Path) -> int:
@@ -122,17 +134,22 @@ def asked_count(d: Path) -> int:
     return count
 
 
-def timeline(d: Path, events: Iterable[dict[str, Any]] | None = None, first: int = 0) -> Iterator[dict[str, Any]]:
+def timeline(
+    d: Path, events: Iterable[dict[str, Any]] | None = None, first: int = 0
+) -> Iterator[dict[str, Any]]:
     """Entries: user, shared, assistant, reasoning, bash, apply_patch, view_image, finish, edit, interrupt, refusal,
-    changes, step, turn_end. A rewind (Esc Esc) takes back everything from the message it went back before."""
+    changes, step, turn_end. A rewind (Esc Esc) takes back everything from the message it went back before.
+    """
     out: list[dict[str, Any]] = []
     for e in _timeline(d, journal(d) if events is None else events):
         if e["kind"] != "rewind":
             out.append(e)
             continue
-        starts = [i for i, x in enumerate(out) if x["kind"] == "user" and not x.get("queued")]
+        starts = [
+            i for i, x in enumerate(out) if x["kind"] == "user" and not x.get("queued")
+        ]
         n = max(0, int(e.get("users") or 0) - first)
-        del out[starts[n] if n < len(starts) else len(out):]
+        del out[starts[n] if n < len(starts) else len(out) :]
     yield from out
 
 
@@ -142,7 +159,9 @@ def _timeline(d: Path, events: Iterable[dict[str, Any]]) -> Iterator[dict[str, A
     known = None
     for ev in events:
         kind = ev.get("kind")
-        if kind in ("user", "interrupt", "assistant", "rewind") and pending:   # a tool call that never got a result
+        if (
+            kind in ("user", "interrupt", "assistant", "rewind") and pending
+        ):  # a tool call that never got a result
             pending["stopped"] = kind == "interrupt"
             yield pending
             pending = None
@@ -151,15 +170,28 @@ def _timeline(d: Path, events: Iterable[dict[str, Any]]) -> Iterator[dict[str, A
             if ev.get("context_only"):
                 yield {"kind": "shared", "text": text}
             else:
-                yield {"kind": "user", "text": user_text(text), "queued": bool(ev.get("queued")),
-                       "images": int(ev.get("images") or 0), "ts": ev.get("ts")}
+                yield {
+                    "kind": "user",
+                    "text": user_text(text),
+                    "queued": bool(ev.get("queued")),
+                    "images": int(ev.get("images") or 0),
+                    "ts": ev.get("ts"),
+                }
         elif kind == "assistant":
             text = str(ev.get("text", ""))
             if len(text) == OLD_TEXT_CUT and known is None:
                 known = _known_calls(d)
-            whole = known.get("text:" + text) if known and len(text) == OLD_TEXT_CUT else None
-            yield {"kind": "assistant", "text": whole or text, "partial": len(text) == OLD_TEXT_CUT and not whole,
-                   "ts": ev.get("ts")}
+            whole = (
+                known.get("text:" + text)
+                if known and len(text) == OLD_TEXT_CUT
+                else None
+            )
+            yield {
+                "kind": "assistant",
+                "text": whole or text,
+                "partial": len(text) == OLD_TEXT_CUT and not whole,
+                "ts": ev.get("ts"),
+            }
         elif kind == "tool_call":
             if pending:
                 yield pending
@@ -167,10 +199,16 @@ def _timeline(d: Path, events: Iterable[dict[str, Any]]) -> Iterator[dict[str, A
             if len(raw) == 3000 and known is None:
                 known = _known_calls(d)
             args = _args(raw, known)
-            if ev.get("tool") == "finish":          # sessions recorded while the model ended a task with finish
+            if (
+                ev.get("tool") == "finish"
+            ):  # sessions recorded while the model ended a task with finish
                 pending = None
-                yield {"kind": "finish", "summary": str(args.get("summary", "")), "partial": bool(args.get("_partial")),
-                       "ts": ev.get("ts")}
+                yield {
+                    "kind": "finish",
+                    "summary": str(args.get("summary", "")),
+                    "partial": bool(args.get("_partial")),
+                    "ts": ev.get("ts"),
+                }
             else:
                 pending = {"kind": str(ev.get("tool")), "args": args, "result": None}
         elif kind == "tool_result":
@@ -179,27 +217,66 @@ def _timeline(d: Path, events: Iterable[dict[str, Any]]) -> Iterator[dict[str, A
                 yield pending
                 pending = None
         elif kind == "transcript_edit":
-            yield {"kind": "edit", "you": ev.get("when") == "between turns", "before": ev.get("items_before"),
-                   "after": ev.get("items_after"), "tokens_before": ev.get("tokens_before"),
-                   "tokens_after_est": ev.get("tokens_after_est"), "images_before": ev.get("images_before"),
-                   "images_after": ev.get("images_after"), "viewed": ev.get("viewed")}
+            yield {
+                "kind": "edit",
+                "you": ev.get("when") == "between turns",
+                "before": ev.get("items_before"),
+                "after": ev.get("items_after"),
+                "tokens_before": ev.get("tokens_before"),
+                "tokens_after_est": ev.get("tokens_after_est"),
+                "images_before": ev.get("images_before"),
+                "images_after": ev.get("images_after"),
+                "viewed": ev.get("viewed"),
+            }
         elif kind in ("compaction", "compaction_failed"):
-            yield {"kind": kind, **{k: ev.get(k) for k in ("tokens_before", "estimated_tokens_after", "error", "archive")}}
+            yield {
+                "kind": kind,
+                **{
+                    k: ev.get(k)
+                    for k in (
+                        "tokens_before",
+                        "estimated_tokens_after",
+                        "error",
+                        "archive",
+                    )
+                },
+            }
         elif kind == "interrupt":
             yield {"kind": "interrupt", "ts": ev.get("ts")}
         elif kind == "reasoning":
-            yield {"kind": "reasoning", "text": str(ev.get("text", "")), "ts": ev.get("ts")}
-        elif kind == "changes":                      # the files a turn changed, as the web interface recorded them
-            yield {"kind": "changes", "files": ev.get("files") or [], "commit": ev.get("commit"), "to": ev.get("to")}
+            yield {
+                "kind": "reasoning",
+                "text": str(ev.get("text", "")),
+                "ts": ev.get("ts"),
+            }
+        elif (
+            kind == "changes"
+        ):  # the files a turn changed, as the web interface recorded them
+            yield {
+                "kind": "changes",
+                "files": ev.get("files") or [],
+                "commit": ev.get("commit"),
+                "to": ev.get("to"),
+            }
         elif kind == "rewind":
             yield {"kind": "rewind", "users": ev.get("users")}
         elif kind == "refusal":
             yield {"kind": "refusal", "details": ev.get("details")}
         elif kind == "turn_end":
-            yield {"kind": "turn_end", "status": ev.get("status"), "summary": ev.get("summary", ""),
-                   "ts": ev.get("ts")}
+            yield {
+                "kind": "turn_end",
+                "status": ev.get("status"),
+                "summary": ev.get("summary", ""),
+                "ts": ev.get("ts"),
+            }
         elif kind == "model_call":
-            yield {"kind": "step", **{k: ev.get(k) for k in ("model", "input_tokens", "cached_tokens", "output_tokens")}}
+            yield {
+                "kind": "step",
+                **{
+                    k: ev.get(k)
+                    for k in ("model", "input_tokens", "cached_tokens", "output_tokens")
+                },
+            }
     if pending:
         yield pending
 
@@ -208,12 +285,18 @@ def bash_output(entry: dict[str, Any]) -> str:
     """The command's full output from its output file, without the "$ command" line the file starts with."""
     result = entry.get("result") or {}
     try:
-        text = Path(str(result.get("output"))).read_text(encoding="utf-8", errors="replace")
+        text = Path(str(result.get("output"))).read_text(
+            encoding="utf-8", errors="replace"
+        )
     except (OSError, ValueError):
         return ""
     command = entry["args"].get("command")
     prefix = f"$ {command}\n" if isinstance(command, str) else None
-    return text[len(prefix):] if prefix and text.startswith(prefix) else text.split("\n", 1)[-1]
+    return (
+        text[len(prefix) :]
+        if prefix and text.startswith(prefix)
+        else text.split("\n", 1)[-1]
+    )
 
 
 def stored_images(d: Path) -> list[Path]:
@@ -224,15 +307,23 @@ def stored_images(d: Path) -> list[Path]:
 def store_image(d: Path, data: bytes) -> Path:
     folder = d / "images"
     folder.mkdir(parents=True, exist_ok=True)
-    ext = {"image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp"}.get(image_mime(data), ".bin")
-    number = max((int(p.stem) for p in folder.iterdir() if p.stem.isdecimal()), default=0) + 1
+    ext = {
+        "image/png": ".png",
+        "image/jpeg": ".jpg",
+        "image/gif": ".gif",
+        "image/webp": ".webp",
+    }.get(image_mime(data), ".bin")
+    number = (
+        max((int(p.stem) for p in folder.iterdir() if p.stem.isdecimal()), default=0)
+        + 1
+    )
     while True:
         path = folder / f"{number:04d}{ext}"
         try:
             with path.open("xb") as stream:
                 stream.write(data)
             return path
-        except FileExistsError:                         # another writer may have chosen this number meanwhile
+        except FileExistsError:  # another writer may have chosen this number meanwhile
             number += 1
 
 
@@ -284,7 +375,13 @@ footer { color:var(--dim); font-size:12px; margin-top:48px; text-align:center; }
 
 def _md(text: str) -> str:
     from markdown_it import MarkdownIt
-    return MarkdownIt("commonmark", {"html": False, "linkify": False}).enable("table").enable("strikethrough").render(text)
+
+    return (
+        MarkdownIt("commonmark", {"html": False, "linkify": False})
+        .enable("table")
+        .enable("strikethrough")
+        .render(text)
+    )
 
 
 def _img(path: Path) -> str:
@@ -298,10 +395,14 @@ def _img(path: Path) -> str:
     return f'<img class="att" alt="{html.escape(path.name)}" src="data:{mime};base64,{base64.b64encode(data).decode()}">'
 
 
-def _tool(cls: str, name: str, arg: str, side: str, body: str, open_: bool = False) -> str:
-    return (f'<details class="tool {cls}"{" open" if open_ else ""}><summary><span class="dot">●</span>'
-            f'<span class="name">{html.escape(name)}</span><span class="arg">{html.escape(arg)}</span>'
-            f'<span class="side">{html.escape(side)}</span></summary><div class="body">{body}</div></details>')
+def _tool(
+    cls: str, name: str, arg: str, side: str, body: str, open_: bool = False
+) -> str:
+    return (
+        f'<details class="tool {cls}"{" open" if open_ else ""}><summary><span class="dot">●</span>'
+        f'<span class="name">{html.escape(name)}</span><span class="arg">{html.escape(arg)}</span>'
+        f'<span class="side">{html.escape(side)}</span></summary><div class="body">{body}</div></details>'
+    )
 
 
 def _diff(patch: str) -> str:
@@ -309,8 +410,11 @@ def _diff(patch: str) -> str:
     for line in patch.splitlines():
         if line in ("*** Begin Patch", "*** End Patch"):
             continue
-        cls = "f" if line.startswith("***") or line.startswith("@@") else "a" if line.startswith("+") else \
-            "d" if line.startswith("-") else ""
+        cls = (
+            "f"
+            if line.startswith("***") or line.startswith("@@")
+            else "a" if line.startswith("+") else "d" if line.startswith("-") else ""
+        )
         rows.append(f'<div class="{cls}">{html.escape(line) or " "}</div>')
     return f'<div class="diff">{"".join(rows)}</div>'
 
@@ -328,65 +432,146 @@ def export_html(d: Path) -> str:
 
     def rel(path: str) -> str:
         p = Path(path)
-        return str(p.relative_to(cwd)) if p.is_absolute() and p.is_relative_to(cwd) else path
+        return (
+            str(p.relative_to(cwd))
+            if p.is_absolute() and p.is_relative_to(cwd)
+            else path
+        )
 
     out: list[str] = []
     for e in timeline(d):
         k = e["kind"]
         if k == "user":
-            pics = "".join(_img(p) for p in [next(images, None) for _ in range(e["images"])] if p)
-            label = "You" + (" · sent while the model worked" if e.get("queued") else "")
-            out.append(f'<div class="entry"><div class="label">{label}</div><div class="you">{html.escape(e["text"])}'
-                       f'</div>{pics}</div>')
+            pics = "".join(
+                _img(p) for p in [next(images, None) for _ in range(e["images"])] if p
+            )
+            label = "You" + (
+                " · sent while the model worked" if e.get("queued") else ""
+            )
+            out.append(
+                f'<div class="entry"><div class="label">{label}</div><div class="you">{html.escape(e["text"])}'
+                f"</div>{pics}</div>"
+            )
         elif k == "shared":
-            out.append(f'<div class="entry"><div class="label">You · shared output</div><pre class="out">'
-                       f'{html.escape(e["text"])}</pre></div>')
+            out.append(
+                f'<div class="entry"><div class="label">You · shared output</div><pre class="out">'
+                f'{html.escape(e["text"])}</pre></div>'
+            )
         elif k == "assistant":
             out.append(f'<div class="entry reply">{_md(e["text"])}</div>')
         elif k == "bash":
             r = e.get("result") or {}
-            command = str(e["args"].get("command") or e["args"].get("_truncated") or "")    # _truncated: unreadable
+            command = str(
+                e["args"].get("command") or e["args"].get("_truncated") or ""
+            )  # _truncated: unreadable
             ok = r.get("exit_code") == 0 and not r.get("killed")
-            side = ("killed (timeout)" if r.get("killed") else f"exit {r.get('exit_code')}") + (
-                f" · {r.get('duration_s')}s" if r.get("duration_s") is not None else "") if r else "interrupted"
+            side = (
+                (
+                    "killed (timeout)"
+                    if r.get("killed")
+                    else f"exit {r.get('exit_code')}"
+                )
+                + (
+                    f" · {r.get('duration_s')}s"
+                    if r.get("duration_s") is not None
+                    else ""
+                )
+                if r
+                else "interrupted"
+            )
             lines = bash_output(e).rstrip("\n").splitlines()
             if len(lines) > MAX_OUTPUT_LINES:
                 half = MAX_OUTPUT_LINES // 2
-                lines = lines[:half] + [f"… {len(lines) - MAX_OUTPUT_LINES} lines …"] + lines[-half:]
-            body = (f'<pre class="out"><code>$ {html.escape(command)}</code></pre>'
-                    + (f'<pre class="out">{html.escape(chr(10).join(lines))}</pre>' if lines else ""))
-            out.append('<div class="entry">' + _tool("" if ok else "bad", "Bash", command.splitlines()[0] if command else "",
-                                                     side, body) + "</div>")
+                lines = (
+                    lines[:half]
+                    + [f"… {len(lines) - MAX_OUTPUT_LINES} lines …"]
+                    + lines[-half:]
+                )
+            body = f'<pre class="out"><code>$ {html.escape(command)}</code></pre>' + (
+                f'<pre class="out">{html.escape(chr(10).join(lines))}</pre>'
+                if lines
+                else ""
+            )
+            out.append(
+                '<div class="entry">'
+                + _tool(
+                    "" if ok else "bad",
+                    "Bash",
+                    command.splitlines()[0] if command else "",
+                    side,
+                    body,
+                )
+                + "</div>"
+            )
         elif k == "apply_patch":
             r = e.get("result") or {}
             patch = str(e["args"].get("patch") or e["args"].get("_truncated") or "")
-            files = r.get("files") or [ln.split(":", 1)[1].strip() for ln in patch.splitlines()
-                                        if ln.startswith(("*** Update File:", "*** Add File:", "*** Delete File:"))]
+            files = r.get("files") or [
+                ln.split(":", 1)[1].strip()
+                for ln in patch.splitlines()
+                if ln.startswith(
+                    ("*** Update File:", "*** Add File:", "*** Delete File:")
+                )
+            ]
             adds = sum(1 for ln in patch.splitlines() if ln.startswith("+"))
             dels = sum(1 for ln in patch.splitlines() if ln.startswith("-"))
             ok = r.get("ok", True) is not False
-            body = _diff(patch) + ("" if ok else f'<pre class="out">{html.escape(str(r.get("error", "")))}</pre>')
-            out.append('<div class="entry">' + _tool("" if ok else "bad", "Edit", ", ".join(rel(f) for f in files),
-                                                     f"+{adds} −{dels}",
-                                                     body) + "</div>")
+            body = _diff(patch) + (
+                ""
+                if ok
+                else f'<pre class="out">{html.escape(str(r.get("error", "")))}</pre>'
+            )
+            out.append(
+                '<div class="entry">'
+                + _tool(
+                    "" if ok else "bad",
+                    "Edit",
+                    ", ".join(rel(f) for f in files),
+                    f"+{adds} −{dels}",
+                    body,
+                )
+                + "</div>"
+            )
         elif k == "view_image":
             r = e.get("result") or {}
             path = Path(str(r.get("path") or e["args"].get("path") or ""))
             ok = r.get("ok", True) is not False
-            out.append('<div class="entry">' + _tool("" if ok else "bad", "View", rel(str(path)), "", _img(path) if ok else "")
-                       + "</div>")
+            out.append(
+                '<div class="entry">'
+                + _tool(
+                    "" if ok else "bad",
+                    "View",
+                    rel(str(path)),
+                    "",
+                    _img(path) if ok else "",
+                )
+                + "</div>"
+            )
         elif k == "finish":
-            cut = '<p class="note">… the rest of this reply was not kept in the log</p>' if e.get("partial") else ""
+            cut = (
+                '<p class="note">… the rest of this reply was not kept in the log</p>'
+                if e.get("partial")
+                else ""
+            )
             out.append(f'<div class="entry done reply">{_md(e["summary"])}{cut}</div>')
         elif k == "edit" and e.get("viewed"):
             from freehand.ui import viewed_note
-            out.append('<div class="entry">' + _tool("", "View", viewed_note(e["viewed"]), "", "") + "</div>")
+
+            out.append(
+                '<div class="entry">'
+                + _tool("", "View", viewed_note(e["viewed"]), "", "")
+                + "</div>"
+            )
         elif k == "edit":
-            who = "You edited the context" if e["you"] else "The model edited its context"
+            who = (
+                "You edited the context" if e["you"] else "The model edited its context"
+            )
             from freehand.ui import edit_note
+
             out.append(f'<div class="note">✂ {who}: {html.escape(edit_note(e))}</div>')
         elif k in ("compaction", "compaction_failed"):
             from freehand.ui import compaction_note
+
             out.append(f'<div class="note">{html.escape(compaction_note(e))}</div>')
         elif k == "interrupt":
             out.append('<div class="note">Interrupted</div>')
@@ -395,22 +580,41 @@ def export_html(d: Path) -> str:
     stats = []
     if meta:
         inp = int(meta.get("input_tokens") or 0)
-        cached = f"{100 * int(meta.get('cached_tokens') or 0) / inp:.0f}%" if inp else "–"
-        cost = (("≈" if meta.get("auth") == "chatgpt" else "") + f"${float(meta.get('cost_usd') or 0):.2f}"
-                if meta.get("cost_known", True) else "unknown")
-        stats = [("Model calls", str(meta.get("model_calls", 0))), ("Tool calls", str(meta.get("tool_calls", 0))),
-                 ("Input tokens", f"{inp:,}"), ("Cached", cached), ("Output tokens", f"{int(meta.get('output_tokens') or 0):,}"),
-                 ("Cost at API prices" if meta.get("auth") == "chatgpt" else "Cost", cost),
-                 ("Context edits", str(meta.get("transcript_edits", 0)))]
+        cached = (
+            f"{100 * int(meta.get('cached_tokens') or 0) / inp:.0f}%" if inp else "–"
+        )
+        cost = (
+            ("≈" if meta.get("auth") == "chatgpt" else "")
+            + f"${float(meta.get('cost_usd') or 0):.2f}"
+            if meta.get("cost_known", True)
+            else "unknown"
+        )
+        stats = [
+            ("Model calls", str(meta.get("model_calls", 0))),
+            ("Tool calls", str(meta.get("tool_calls", 0))),
+            ("Input tokens", f"{inp:,}"),
+            ("Cached", cached),
+            ("Output tokens", f"{int(meta.get('output_tokens') or 0):,}"),
+            ("Cost at API prices" if meta.get("auth") == "chatgpt" else "Cost", cost),
+            ("Context edits", str(meta.get("transcript_edits", 0))),
+        ]
     started = str(s.get("created") or "").replace("T", " ")[:16]
-    head = (f'<header><h1>{html.escape(title)}</h1><div class="meta">{html.escape(str(cfg.get("model") or ""))} · '
-            f'{html.escape(str(cfg.get("reasoning_effort") or ""))} · {html.escape(str(s.get("cwd") or ""))} · '
-            f'started {html.escape(str(started))}</div></header>'
-            + '<div class="stats">' + "".join(f'<div class="stat"><b>{html.escape(v)}</b>{html.escape(k)}</div>'
-                                              for k, v in stats) + "</div>")
-    return ("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
-            "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
-            f"<title>{html.escape(title)} · Freehand</title><style>{CSS}</style></head><body><main>{head}"
-            + "\n".join(out)
-            + f"<footer>Exported from Freehand {__version__} on {time.strftime('%Y-%m-%d %H:%M')} · session "
-              f"{html.escape(d.name)}</footer></main></body></html>\n")
+    head = (
+        f'<header><h1>{html.escape(title)}</h1><div class="meta">{html.escape(str(cfg.get("model") or ""))} · '
+        f'{html.escape(str(cfg.get("reasoning_effort") or ""))} · {html.escape(str(s.get("cwd") or ""))} · '
+        f"started {html.escape(str(started))}</div></header>"
+        + '<div class="stats">'
+        + "".join(
+            f'<div class="stat"><b>{html.escape(v)}</b>{html.escape(k)}</div>'
+            for k, v in stats
+        )
+        + "</div>"
+    )
+    return (
+        '<!doctype html><html lang="en"><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width, initial-scale=1">'
+        f"<title>{html.escape(title)} · Freehand</title><style>{CSS}</style></head><body><main>{head}"
+        + "\n".join(out)
+        + f"<footer>Exported from Freehand {__version__} on {time.strftime('%Y-%m-%d %H:%M')} · session "
+        f"{html.escape(d.name)}</footer></main></body></html>\n"
+    )

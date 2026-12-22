@@ -1,4 +1,5 @@
 """The desktop app's background server: reused while it runs, replaced when idle and out of date, ended when idle."""
+
 from __future__ import annotations
 
 import http.client
@@ -37,12 +38,23 @@ def test_a_background_server_is_started_reused_and_replaced_by_a_newer_build(
     state = daemon.read_state()
     try:
         assert first["reused"] is False and state["build"] == "build-a"
-        if os.name != "nt":            # there it is private through the user profile's access list, not a mode
-            if os.name != "nt":  # no mode bits on Windows: the profile directory keeps it private
-                assert oct(daemon.state_path().stat().st_mode)[-3:] == "600"       # it holds the token
-        assert daemon.ensure(tmp_path) == {**first, "reused": True}             # the app opened again: same server
+        if (
+            os.name != "nt"
+        ):  # there it is private through the user profile's access list, not a mode
+            if (
+                os.name != "nt"
+            ):  # no mode bits on Windows: the profile directory keeps it private
+                assert (
+                    oct(daemon.state_path().stat().st_mode)[-3:] == "600"
+                )  # it holds the token
+        assert daemon.ensure(tmp_path) == {
+            **first,
+            "reused": True,
+        }  # the app opened again: same server
         assert daemon.ping(state)["busy"] is False
-        monkeypatch.setenv("FREEHAND_WEB_BUILD", "build-b")                     # an update, while it is idle
+        monkeypatch.setenv(
+            "FREEHAND_WEB_BUILD", "build-b"
+        )  # an update, while it is idle
         second = daemon.ensure(tmp_path)
         assert second["reused"] is False and second["url"] != first["url"]
         assert daemon.ping(state) is None and daemon.read_state()["build"] == "build-b"
@@ -53,10 +65,20 @@ def test_a_background_server_is_started_reused_and_replaced_by_a_newer_build(
 def test_an_out_of_date_server_that_is_working_is_kept(monkeypatch):
     state = {"url": "http://127.0.0.1:1/?token=t", "token": "t"}
     monkeypatch.setattr(daemon, "read_state", lambda: state)
-    monkeypatch.setattr(daemon, "ping", lambda s: {"build": "old", "busy": True, "version": "0.1"})
-    monkeypatch.setattr(daemon, "_call", lambda *a, **k: (_ for _ in ()).throw(AssertionError("asked to stop")))
-    assert daemon.ensure(__import__("pathlib").Path(".")) == {"url": state["url"], "version": "0.1", "reused": True,
-                                                              "stale": True}
+    monkeypatch.setattr(
+        daemon, "ping", lambda s: {"build": "old", "busy": True, "version": "0.1"}
+    )
+    monkeypatch.setattr(
+        daemon,
+        "_call",
+        lambda *a, **k: (_ for _ in ()).throw(AssertionError("asked to stop")),
+    )
+    assert daemon.ensure(__import__("pathlib").Path(".")) == {
+        "url": state["url"],
+        "version": "0.1",
+        "reused": True,
+        "stale": True,
+    }
 
 
 def test_an_idle_background_server_ends_and_says_so(tmp_path, monkeypatch):
@@ -82,7 +104,9 @@ def test_ping_treats_an_incomplete_response_as_unavailable(monkeypatch):
 def test_a_refused_shutdown_never_starts_a_second_server(tmp_path, monkeypatch, status):
     state = {"url": "http://127.0.0.1:1/?token=t", "token": "t"}
     monkeypatch.setattr(daemon, "read_state", lambda: state)
-    monkeypatch.setattr(daemon, "ping", lambda s: {"build": "old", "busy": False, "version": "0.1"})
+    monkeypatch.setattr(
+        daemon, "ping", lambda s: {"build": "old", "busy": False, "version": "0.1"}
+    )
 
     def refuse(state, path, body):
         assert path == "/api/shutdown"
@@ -94,21 +118,28 @@ def test_a_refused_shutdown_never_starts_a_second_server(tmp_path, monkeypatch, 
     monkeypatch.setattr(daemon, "_call", refuse)
     monkeypatch.setattr(daemon.subprocess, "Popen", no_start)
     if status == 409:
-        assert daemon.ensure(tmp_path) == {"url": state["url"], "version": "0.1", "reused": True, "stale": True}
+        assert daemon.ensure(tmp_path) == {
+            "url": state["url"],
+            "version": "0.1",
+            "reused": True,
+            "stale": True,
+        }
     else:
         with pytest.raises(urllib.error.HTTPError) as error:
             daemon.ensure(tmp_path)
         assert error.value.code == status
 
 
-def test_windows_state_is_unpublished_before_its_delete_pending_window(tmp_path, monkeypatch):
+def test_windows_state_is_unpublished_before_its_delete_pending_window(
+    tmp_path, monkeypatch
+):
     from pathlib import Path
 
-    path = tmp_path / 'web.json'
-    retired = tmp_path / 'retired.json'
-    path.write_text('{}')
-    monkeypatch.setattr(daemon.osutil, 'WINDOWS', True)
-    monkeypatch.setattr(daemon, 'read_state', lambda: {'pid': os.getpid()})
+    path = tmp_path / "web.json"
+    retired = tmp_path / "retired.json"
+    path.write_text("{}")
+    monkeypatch.setattr(daemon.osutil, "WINDOWS", True)
+    monkeypatch.setattr(daemon, "read_state", lambda: {"pid": os.getpid()})
     unlink = Path.unlink
     observed = []
 
@@ -116,7 +147,7 @@ def test_windows_state_is_unpublished_before_its_delete_pending_window(tmp_path,
         observed.append(path.exists())
         return unlink(target, **kwargs)
 
-    monkeypatch.setattr(Path, 'unlink', observe)
+    monkeypatch.setattr(Path, "unlink", observe)
     daemon._remove_own_state(path, retired)
     assert observed == [False] and not retired.exists()
 
@@ -124,21 +155,21 @@ def test_windows_state_is_unpublished_before_its_delete_pending_window(tmp_path,
 def test_busy_windows_state_is_rechecked_before_removal(tmp_path, monkeypatch):
     from pathlib import Path
 
-    path = tmp_path / 'web.json'
-    retired = tmp_path / 'retired.json'
-    path.write_text('{}')
-    monkeypatch.setattr(daemon.osutil, 'WINDOWS', True)
+    path = tmp_path / "web.json"
+    retired = tmp_path / "retired.json"
+    path.write_text("{}")
+    monkeypatch.setattr(daemon.osutil, "WINDOWS", True)
     owner = os.getpid()
-    monkeypatch.setattr(daemon, 'read_state', lambda: {'pid': owner})
+    monkeypatch.setattr(daemon, "read_state", lambda: {"pid": owner})
     replace = Path.replace
 
     def busy(target, destination):
         nonlocal owner
         if owner == os.getpid():
             owner += 1
-            raise PermissionError('file in use')
+            raise PermissionError("file in use")
         return replace(target, destination)
 
-    monkeypatch.setattr(Path, 'replace', busy)
+    monkeypatch.setattr(Path, "replace", busy)
     daemon._remove_own_state(path, retired)
     assert path.exists() and not retired.exists()

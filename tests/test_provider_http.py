@@ -1,4 +1,5 @@
 """Provider HTTP headers on the wire, including the standalone runtime copied into containers."""
+
 from __future__ import annotations
 
 import os
@@ -19,7 +20,9 @@ from freehand.runtime import agent as runtime, auth, providers
 @pytest.mark.parametrize("provider", ["openai-chat", "openai-responses"])
 @pytest.mark.parametrize("stream", [False, True], ids=["json", "sse"])
 @pytest.mark.parametrize("standalone", [False, True], ids=["package", "standalone"])
-def test_provider_http_user_agent_passes_gateway_check(tmp_path, monkeypatch, provider, stream, standalone):
+def test_provider_http_user_agent_passes_gateway_check(
+    tmp_path, monkeypatch, provider, stream, standalone
+):
     if provider == "openai-chat":
         entry = {"content": "ok"}
         srv = FakeChat([entry if stream else ("json", entry)])
@@ -42,9 +45,13 @@ def test_provider_http_user_agent_passes_gateway_check(tmp_path, monkeypatch, pr
     try:
         h = make_session(tmp_path, srv.url + "/v1", provider=provider, stream=stream)
         if standalone:
-            result = subprocess.run([sys.executable, "-I", str(h / "src" / "agent.py")],
-                                    env={**os.environ, "FREEHAND_SESSION": str(h)},
-                                    capture_output=True, text=True, timeout=20)
+            result = subprocess.run(
+                [sys.executable, "-I", str(h / "src" / "agent.py")],
+                env={**os.environ, "FREEHAND_SESSION": str(h)},
+                capture_output=True,
+                text=True,
+                timeout=20,
+            )
             assert result.returncode == 0, result.stderr
         else:
             assert runtime.Agent(h).run() == 0
@@ -59,8 +66,12 @@ def test_provider_http_user_agent_passes_gateway_check(tmp_path, monkeypatch, pr
     assert srv.paths == ["/v1" + path]
 
 
-@pytest.mark.parametrize("header_name", [None, "User-Agent", "user-agent", "USER-AGENT", "uSeR-aGeNt"])
-def test_post_user_agent_preserves_explicit_headers_and_uses_running_version(tmp_path, header_name):
+@pytest.mark.parametrize(
+    "header_name", [None, "User-Agent", "user-agent", "USER-AGENT", "uSeR-aGeNt"]
+)
+def test_post_user_agent_preserves_explicit_headers_and_uses_running_version(
+    tmp_path, header_name
+):
     received = []
 
     def respond(handler, index, body):
@@ -104,10 +115,16 @@ def test_post_user_agent_does_not_hide_unrelated_forbidden_errors(tmp_path):
 
 
 @pytest.mark.parametrize("effort", ["none", "low"])
-def test_mistral_hosted_deepseek_passes_strict_schema_and_tool_round_trip(tmp_path, monkeypatch, effort):
+def test_mistral_hosted_deepseek_passes_strict_schema_and_tool_round_trip(
+    tmp_path, monkeypatch, effort
+):
     def strict_reply(body):
         if "thinking" in body:
-            return ("error", 422, {"detail": [{"type": "extra_forbidden", "loc": ["body", "thinking"]}]})
+            return (
+                "error",
+                422,
+                {"detail": [{"type": "extra_forbidden", "loc": ["body", "thinking"]}]},
+            )
         assert body["reasoning_effort"] == effort
         return {"tool_calls": [("bash", {"command": "echo freehand-check"})]}
 
@@ -120,19 +137,26 @@ def test_mistral_hosted_deepseek_passes_strict_schema_and_tool_round_trip(tmp_pa
 
     monkeypatch.setattr(providers, "_post", local_post)
     try:
-        h = make_session(tmp_path, "https://api.mistral.ai/v1", provider="openai-chat",
-                         model="deepseek-v4-1-flash-1017", reasoning_effort=effort)
+        h = make_session(
+            tmp_path,
+            "https://api.mistral.ai/v1",
+            provider="openai-chat",
+            model="deepseek-v4-1-flash-1017",
+            reasoning_effort=effort,
+        )
         assert runtime.Agent(h).run() == 0
     finally:
         srv.close()
     assert meta(h)["finish_summary"] == "ok"
     assert len(srv.requests) == 2
-    assert all("thinking" not in request and request["reasoning_effort"] == effort for request in srv.requests)
+    assert all(
+        "thinking" not in request and request["reasoning_effort"] == effort
+        for request in srv.requests
+    )
     messages = srv.requests[1]["messages"]
     tool = next(m for m in messages if m["role"] == "tool")
     call = next(m for m in messages if m.get("tool_calls"))["tool_calls"][0]
     assert tool["tool_call_id"] == call["id"] and "freehand-check" in tool["content"]
-
 
 
 @pytest.fixture
@@ -158,7 +182,9 @@ def gateway():
         do_GET = do_POST = answer
 
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    threading.Thread(target=httpd.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
+    threading.Thread(
+        target=httpd.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True
+    ).start()
     try:
         yield f"http://127.0.0.1:{httpd.server_address[1]}", seen
     finally:
@@ -169,17 +195,27 @@ def gateway():
 def test_model_list_and_sign_in_requests_pass_the_gateway_check(gateway):
     url, seen = gateway
     assert auth.get_json(f"{url}/v1/models", "key") == {"data": [{"id": "m1"}]}
-    assert auth.post_form(f"{url}/oauth/token", {"grant_type": "refresh_token"}) == {"data": [{"id": "m1"}]}
-    assert seen == [("GET", "/v1/models", f"freehand/{__version__}"),
-                    ("POST", "/oauth/token", f"freehand/{__version__}")]
+    assert auth.post_form(f"{url}/oauth/token", {"grant_type": "refresh_token"}) == {
+        "data": [{"id": "m1"}]
+    }
+    assert seen == [
+        ("GET", "/v1/models", f"freehand/{__version__}"),
+        ("POST", "/oauth/token", f"freehand/{__version__}"),
+    ]
 
 
 def test_standalone_auth_requests_pass_the_gateway_check(gateway):
     url, seen = gateway
-    code = ("import sys; sys.path.insert(0, sys.argv[1]); import auth; "
-            "auth.get_json(sys.argv[2] + '/v1/models'); auth.post_form(sys.argv[2] + '/oauth/token', {})")
-    result = subprocess.run([sys.executable, "-I", "-c", code, str(Path(auth.__file__).parent), url],
-                            capture_output=True, text=True, timeout=20)
+    code = (
+        "import sys; sys.path.insert(0, sys.argv[1]); import auth; "
+        "auth.get_json(sys.argv[2] + '/v1/models'); auth.post_form(sys.argv[2] + '/oauth/token', {})"
+    )
+    result = subprocess.run(
+        [sys.executable, "-I", "-c", code, str(Path(auth.__file__).parent), url],
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
     assert result.returncode == 0, result.stderr
     # Copied into a container the runtime has no package around it to ask for the version.
     assert [agent for _, _, agent in seen] == ["freehand", "freehand"]
@@ -191,5 +227,7 @@ def test_reasoning_check_sends_the_user_agent(tmp_path):
         cli.reasoning_round_trip("key", "m", srv.url + "/v1")
     finally:
         srv.close()
-    agents = [{k.lower(): v for k, v in h.items()}.get("user-agent") for h in srv.headers]
+    agents = [
+        {k.lower(): v for k, v in h.items()}.get("user-agent") for h in srv.headers
+    ]
     assert agents == [f"freehand/{__version__}"] * 2

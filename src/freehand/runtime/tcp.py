@@ -1,4 +1,5 @@
 """TCP setup shared by the standard library HTTP and WebSocket transports."""
+
 from __future__ import annotations
 
 import errno
@@ -8,7 +9,6 @@ import socket
 import time
 from collections import deque
 from typing import Callable
-
 
 _PENDING = {errno.EINPROGRESS, errno.EWOULDBLOCK, errno.EALREADY, errno.EINTR}
 if hasattr(errno, "WSAEWOULDBLOCK"):
@@ -30,8 +30,13 @@ def _interleave(addresses: list[tuple]) -> deque[tuple]:
     return ordered
 
 
-def connect_tcp(address: tuple[str, int], timeout: float, source_address: tuple[str, int] | None = None,
-                *, check_cancel: Callable[[], None] | None = None) -> socket.socket:
+def connect_tcp(
+    address: tuple[str, int],
+    timeout: float,
+    source_address: tuple[str, int] | None = None,
+    *,
+    check_cancel: Callable[[], None] | None = None,
+) -> socket.socket:
     """Stagger TCP attempts after DNS. Only the winning socket reaches TLS or the request writer."""
     if not isinstance(timeout, (int, float)) or timeout <= 0 or source_address:
         return socket.create_connection(address, timeout, source_address)
@@ -67,7 +72,9 @@ def connect_tcp(address: tuple[str, int], timeout: float, source_address: tuple[
                             raise OSError(status, os.strerror(status))
                         selector.register(sock, selectors.EVENT_WRITE)
                         # Leave each remaining address a chance, even with a short deadline.
-                        next_try = now + min(0.25, (deadline - now) / (len(targets) + 1))
+                        next_try = now + min(
+                            0.25, (deadline - now) / (len(targets) + 1)
+                        )
                     except OSError as exc:
                         error = exc
                         pending.remove(sock)

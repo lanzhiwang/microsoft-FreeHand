@@ -1,11 +1,17 @@
 """Entry point for the self-contained CLI shipped in desktop resources."""
+
 import os
 import ssl
 import sys
 
 # Where Linux distributions keep their CA bundle: Debian/Ubuntu/Arch, Fedora/RHEL, openSUSE, RHEL 7, Alpine/Omarchy.
-LINUX_CA_FILES = ("/etc/ssl/certs/ca-certificates.crt", "/etc/pki/tls/certs/ca-bundle.crt", "/etc/ssl/ca-bundle.pem",
-                  "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem", "/etc/ssl/cert.pem")
+LINUX_CA_FILES = (
+    "/etc/ssl/certs/ca-certificates.crt",
+    "/etc/pki/tls/certs/ca-bundle.crt",
+    "/etc/ssl/ca-bundle.pem",
+    "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem",
+    "/etc/ssl/cert.pem",
+)
 
 
 def system_ca_file():
@@ -29,9 +35,13 @@ def system_ca_file():
 
 if sys.argv[1:2] == ["__terminal__"]:
     from freehand.terminal_child import main
+
     main()
-elif sys.argv[1:2] == ["__acp_mcp__"]:              # a session MCP worker of `freehand acp` (acp_mcp.Slot)
+elif sys.argv[1:2] == [
+    "__acp_mcp__"
+]:  # a session MCP worker of `freehand acp` (acp_mcp.Slot)
     from freehand.acp_mcp import main
+
     main()
 else:
     ca_file = system_ca_file()
@@ -39,4 +49,5 @@ else:
         os.environ["SSL_CERT_FILE"] = ca_file
 
     from freehand.cli import main
+
     raise SystemExit(main())

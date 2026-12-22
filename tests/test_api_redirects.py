@@ -1,4 +1,5 @@
 """An API call must use the configured endpoint, not a redirect destination."""
+
 from __future__ import annotations
 
 import urllib.error

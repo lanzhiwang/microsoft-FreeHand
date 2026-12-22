@@ -6,6 +6,7 @@ imported in place of Freehand's own code just by opening the project. The helper
 its first act is to drop that entry before anything else is imported. Standard library only: the runtime is also
 copied on its own into task containers.
 """
+
 from __future__ import annotations
 
 import os
@@ -13,12 +14,14 @@ import sys
 
 # `import sys` and `import runpy` resolve to the interpreter's own modules: sys is built in, and the working directory
 # has been taken off sys.path before runpy is looked up.
-BOOT = ("import sys\n"
-        "if sys.path and sys.path[0] in ('', '.'):\n"
-        "    del sys.path[0]\n"
-        "module = sys.argv.pop(1)\n"
-        "import runpy\n"
-        "runpy.run_module(module, run_name='__main__', alter_sys=True)\n")
+BOOT = (
+    "import sys\n"
+    "if sys.path and sys.path[0] in ('', '.'):\n"
+    "    del sys.path[0]\n"
+    "module = sys.argv.pop(1)\n"
+    "import runpy\n"
+    "runpy.run_module(module, run_name='__main__', alter_sys=True)\n"
+)
 
 
 def module_command(module: str, *args: str, python: str | None = None) -> list[str]:

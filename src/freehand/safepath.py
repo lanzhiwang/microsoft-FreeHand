@@ -1,5 +1,7 @@
 """Removing what Freehand manages, and only that: a path is taken apart from a trusted root one name at a time, and
-no symbolic link (or Windows reparse point) on the way is followed. Standard library only."""
+no symbolic link (or Windows reparse point) on the way is followed. Standard library only.
+"""
+
 from __future__ import annotations
 
 import os
@@ -18,7 +20,8 @@ def _is_link(info: os.stat_result) -> bool:
 
 def check_within(root: Path, path: Path, *, allow_root: bool = False) -> Path:
     """*path* when it lies under *root* through real directories only (neither *root* nor any folder between them is a
-    link). The last name itself may be anything; it is not followed. Raises OutsideRoot otherwise."""
+    link). The last name itself may be anything; it is not followed. Raises OutsideRoot otherwise.
+    """
     given = Path(os.path.abspath(root))
     try:
         relative = Path(os.path.abspath(path)).relative_to(given)
@@ -39,7 +42,7 @@ def check_within(root: Path, path: Path, *, allow_root: bool = False) -> Path:
         try:
             info = os.lstat(current)
         except FileNotFoundError:
-            break                                    # nothing further down exists yet, so nothing there is a link
+            break  # nothing further down exists yet, so nothing there is a link
         if _is_link(info) or not stat.S_ISDIR(info.st_mode):
             raise OutsideRoot(f"{current} is a link or not a directory")
     return root.joinpath(*relative.parts)
@@ -70,7 +73,13 @@ def write_bytes(root: Path, path: Path, data: bytes) -> None:
         info = None
     if info is not None and (_is_link(info) or not stat.S_ISREG(info.st_mode)):
         remove(root, path)
-    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+    flags = (
+        os.O_WRONLY
+        | os.O_CREAT
+        | os.O_TRUNC
+        | getattr(os, "O_NOFOLLOW", 0)
+        | getattr(os, "O_BINARY", 0)
+    )
     fd = os.open(path, flags, 0o666)
     with os.fdopen(fd, "wb") as f:
         f.write(data)
@@ -78,7 +87,8 @@ def write_bytes(root: Path, path: Path, data: bytes) -> None:
 
 def remove(root: Path, path: Path) -> None:
     """Remove *path* (a file, a link, or a whole directory tree) when check_within(root, path) allows it. A link is
-    removed itself, never what it points to; inside a tree nothing is followed (shutil.rmtree's fd-based walk)."""
+    removed itself, never what it points to; inside a tree nothing is followed (shutil.rmtree's fd-based walk).
+    """
     path = check_within(root, path)
     try:
         info = os.lstat(path)

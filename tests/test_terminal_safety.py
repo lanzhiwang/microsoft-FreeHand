@@ -1,4 +1,5 @@
 """Terminal control sequences from the model or a command are shown as text, never acted on."""
+
 from __future__ import annotations
 
 from fakes import FakeResponses, call, say
@@ -16,10 +17,18 @@ def test_clean_keeps_text_newlines_and_tabs_but_no_terminal_sequences():
 
 
 def test_escapes_in_a_reply_and_a_command_are_shown_as_text(tmp_path):
-    srv = FakeResponses([
-        [call("bash", 1, command="printf '\\033[2J\\033]52;c;cGFzdGVk\\033\\\\\\n'")],
-        [say(f"A {CLEAR}reply {HYPERLINK}link")],
-    ])
+    srv = FakeResponses(
+        [
+            [
+                call(
+                    "bash",
+                    1,
+                    command="printf '\\033[2J\\033]52;c;cGFzdGVk\\033\\\\\\n'",
+                )
+            ],
+            [say(f"A {CLEAR}reply {HYPERLINK}link")],
+        ]
+    )
     try:
         session.save_setting("api_base", srv.url)
         drv = Driver(session.create(tmp_path, interactive=True), tmp_path)
@@ -29,5 +38,7 @@ def test_escapes_in_a_reply_and_a_command_are_shown_as_text(tmp_path):
         out = drv.out
     finally:
         srv.close()
-    assert "\x1b" not in out                       # neither the command's output nor the reply carried any through
+    assert (
+        "\x1b" not in out
+    )  # neither the command's output nor the reply carried any through
     assert "reply" in out and "link" in out

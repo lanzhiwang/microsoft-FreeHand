@@ -1,4 +1,5 @@
 """Stale index.lock files in the snapshot repository are cleaned up and do not permanently disable /undo."""
+
 from __future__ import annotations
 
 import subprocess
